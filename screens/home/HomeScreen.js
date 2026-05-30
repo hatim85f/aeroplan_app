@@ -41,24 +41,6 @@ const planItems = [
   },
 ];
 
-const getAchievementColor = (achievementPercent) => {
-  if (achievementPercent <= 30) {
-    return colors.danger;
-  }
-
-  if (achievementPercent <= 60) {
-    return colors.warning;
-  }
-
-  if (achievementPercent <= 85) {
-    return colors.primary;
-  }
-
-  return colors.success;
-};
-
-const mtdAchievement = 72;
-
 const metrics = [
   {
     color: colors.primary,
@@ -73,13 +55,6 @@ const metrics = [
     label: "Forecast",
     value: "$24,900",
     sub: "This Month",
-  },
-  {
-    color: getAchievementColor(mtdAchievement),
-    icon: "target",
-    label: "MTD Achievement",
-    value: `${mtdAchievement}%`,
-    sub: "vs Target",
   },
 ];
 

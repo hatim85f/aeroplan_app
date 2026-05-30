@@ -19,18 +19,24 @@ import AppButton from '../../component/AppButton';
 import { colors } from '../../constants/colors';
 import { globalWidth, scaleFont } from '../../constants/globalWidth';
 import { canManageStructure } from '../../constants/roles';
+import { listSalesChannels } from '../../store/salesChannels/salesChannelActions';
 import { getLines } from '../../store/teams/teamActions';
 import { listProducts } from '../../store/products/productActions';
+import {
+  asSalesChannelList,
+  getSalesChannelId,
+  getSalesChannelName,
+  isSalesChannelActive,
+} from '../salesChannels/salesChannelUtils';
 import { asList, getLineId, getLineName } from '../teams/teamUtils';
 import {
   asProductList,
-  formatMoney,
+  getProductChannelPricing,
   getProductId,
   getProductLineLabel,
   getProductName,
   getProductNickname,
   isProductActive,
-  productChannels,
 } from './productUtils';
 
 const pageSize = 20;
@@ -41,9 +47,11 @@ export default function ProductsListScreen({ navigation, userDetails }) {
   const isManager = canManageStructure(userDetails?.user);
   const [products, setProducts] = useState([]);
   const [lines, setLines] = useState([]);
+  const [salesChannels, setSalesChannels] = useState([]);
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
   const [selectedLineId, setSelectedLineId] = useState('');
+  const [selectedChannelId, setSelectedChannelId] = useState('');
   const [status, setStatus] = useState(isManager ? '' : 'active');
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
@@ -69,6 +77,18 @@ export default function ProductsListScreen({ navigation, userDetails }) {
     }
   }, [token]);
 
+  const loadSalesChannels = useCallback(async () => {
+    if (!token) return;
+
+    try {
+      const result = await listSalesChannels(token, isManager ? {} : { status: 'active', isActive: true });
+      const channels = asSalesChannelList(result);
+      setSalesChannels(isManager ? channels : channels.filter(isSalesChannelActive));
+    } catch {
+      setSalesChannels([]);
+    }
+  }, [isManager, token]);
+
   const loadProducts = useCallback(async () => {
     if (!token) return;
 
@@ -79,6 +99,7 @@ export default function ProductsListScreen({ navigation, userDetails }) {
         limit: pageSize,
         search: appliedSearch,
         lineId: selectedLineId,
+        channelId: selectedChannelId,
         status: isManager ? status : 'active',
       });
       const nextProducts = asProductList(result).filter((product) =>
@@ -92,12 +113,13 @@ export default function ProductsListScreen({ navigation, userDetails }) {
     } finally {
       setLoading(false);
     }
-  }, [appliedSearch, isManager, page, selectedLineId, status, token]);
+  }, [appliedSearch, isManager, page, selectedChannelId, selectedLineId, status, token]);
 
   useFocusEffect(useCallback(() => {
     loadProducts();
     loadLines();
-  }, [loadLines, loadProducts]));
+    loadSalesChannels();
+  }, [loadLines, loadProducts, loadSalesChannels]));
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -184,6 +206,24 @@ export default function ProductsListScreen({ navigation, userDetails }) {
               })}
             </View>
 
+            <View style={styles.filterWrap}>
+              <FilterChip active={!selectedChannelId} label="All Channels" onPress={() => setSelectedChannelId('')} />
+              {salesChannels.map((channel) => {
+                const channelId = getSalesChannelId(channel);
+                return (
+                  <FilterChip
+                    active={selectedChannelId === channelId}
+                    key={channelId}
+                    label={getSalesChannelName(channel)}
+                    onPress={() => {
+                      setPage(1);
+                      setSelectedChannelId(channelId);
+                    }}
+                  />
+                );
+              })}
+            </View>
+
             {isManager ? (
               <View style={styles.filterWrap}>
                 {[
@@ -264,6 +304,7 @@ function FilterChip({ active, label, onPress }) {
 function ProductCard({ isManager, lineMap, onPress, product }) {
   const active = isProductActive(product);
   const imageUrl = product.imageUrl || product.image || product.productImage;
+  const channelPricing = getProductChannelPricing(product);
 
   return (
     <Pressable onPress={onPress} style={styles.productCard}>
@@ -286,12 +327,15 @@ function ProductCard({ isManager, lineMap, onPress, product }) {
         <Text numberOfLines={1} style={styles.nickname}>{getProductNickname(product)}</Text>
         <Text numberOfLines={1} style={styles.lineText}>{getProductLineLabel(product, lineMap)}</Text>
         <View style={styles.channelRow}>
-          {productChannels.map((channel) => (
-            <View key={channel.key} style={styles.channelItem}>
-              <Text style={styles.channelLabel}>{channel.label}</Text>
-              <Text style={styles.channelValue}>${formatMoney(product.prices?.[channel.key]?.cifUsd)} / Cif</Text>
+          {channelPricing.length ? channelPricing.map((pricing, index) => (
+            <View key={pricing.channelId || pricing.channelKey || index} style={styles.channelChip}>
+              <Text numberOfLines={1} style={styles.channelChipText}>
+                {pricing.channelName || pricing.channel?.channelName || pricing.channelKey || 'Channel'}
+              </Text>
             </View>
-          ))}
+          )) : (
+            <Text style={styles.noChannelsText}>No channels</Text>
+          )}
         </View>
       </View>
       <Ionicons color={colors.textPrimary} name="chevron-forward" size={22} />
@@ -437,24 +481,26 @@ const styles = StyleSheet.create({
   },
   channelRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: globalWidth('2%'),
     marginTop: 4,
   },
-  channelItem: {
-    borderRightColor: colors.border,
-    borderRightWidth: 1,
-    flex: 1,
+  channelChip: {
+    backgroundColor: colors.primaryLight,
+    borderRadius: 14,
+    maxWidth: globalWidth('28%'),
+    paddingHorizontal: globalWidth('2%'),
+    paddingVertical: globalWidth('1%'),
   },
-  channelLabel: {
-    color: colors.textSecondary,
+  channelChipText: {
+    color: colors.primary,
     fontSize: scaleFont(10),
     fontWeight: '800',
   },
-  channelValue: {
-    color: colors.textPrimary,
+  noChannelsText: {
+    color: colors.textSecondary,
     fontSize: scaleFont(11),
-    fontWeight: '900',
-    marginTop: 2,
+    fontWeight: '800',
   },
   activePill: {
     backgroundColor: '#dff8ec',

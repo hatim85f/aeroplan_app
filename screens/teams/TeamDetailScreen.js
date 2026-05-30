@@ -24,7 +24,6 @@ import {
   getTeamMembers,
   getTeamPermissions,
   getTeamReports,
-  getTeamTargets,
   removeTeamMember,
 } from "../../store/teams/teamActions";
 import {
@@ -38,7 +37,7 @@ import {
   getTeamFromResult,
 } from "./teamUtils";
 
-const tabs = ["Overview", "Members", "Targets", "Reports"];
+const tabs = ["Overview", "Members", "Reports"];
 
 export default function TeamDetailScreen({ navigation, route, userDetails }) {
   const insets = useSafeAreaInsets();
@@ -51,7 +50,6 @@ export default function TeamDetailScreen({ navigation, route, userDetails }) {
   const [removingId, setRemovingId] = useState(null);
   const [extraData, setExtraData] = useState({
     members: [],
-    targets: [],
     reports: [],
     hierarchy: null,
     permissions: [],
@@ -67,14 +65,12 @@ export default function TeamDetailScreen({ navigation, route, userDetails }) {
       const [
         teamResult,
         membersResult,
-        targetsResult,
         reportsResult,
         hierarchyResult,
         permissionsResult,
       ] = await Promise.all([
         getTeam(token, teamId),
         getTeamMembers(token, teamId).catch(() => null),
-        getTeamTargets(token, teamId).catch(() => null),
         getTeamReports(token, teamId).catch(() => null),
         getTeamHierarchy(token, teamId).catch(() => null),
         getTeamPermissions(token, teamId).catch(() => null),
@@ -83,7 +79,6 @@ export default function TeamDetailScreen({ navigation, route, userDetails }) {
       setTeam(getTeamFromResult(teamResult));
       setExtraData({
         members: asList(membersResult, ["members"]),
-        targets: asList(targetsResult, ["targets"]),
         reports: asList(reportsResult, ["reports"]),
         hierarchy: hierarchyResult?.data || hierarchyResult?.hierarchy || null,
         permissions: asList(permissionsResult, ["permissions"]),
@@ -157,9 +152,12 @@ export default function TeamDetailScreen({ navigation, route, userDetails }) {
       ? team.members
       : []
   ).slice().sort((a, b) => {
-    const dateA = new Date(a.joinedAt || a.joinDate || a.createdAt || 0);
-    const dateB = new Date(b.joinedAt || b.joinDate || b.createdAt || 0);
-    return dateA - dateB;
+    const activeA = isMemberActive(a) ? 0 : 1;
+    const activeB = isMemberActive(b) ? 0 : 1;
+    if (activeA !== activeB) {
+      return activeA - activeB;
+    }
+    return getMemberJoinedTime(a) - getMemberJoinedTime(b);
   });
 
   const renderTabContent = () => {
@@ -193,6 +191,7 @@ export default function TeamDetailScreen({ navigation, route, userDetails }) {
               <PersonRow
                 key={userId || member.appId}
                 canRemove={canEditTeams}
+                onPress={() => navigation.navigate("TeamMemberDetail", { teamId, member })}
                 onRemove={() => handleRemoveMember(member)}
                 person={member}
                 removing={removingId === userId}
@@ -201,23 +200,6 @@ export default function TeamDetailScreen({ navigation, route, userDetails }) {
           })}
           {!members.length && (
             <Text style={styles.emptyText}>No members yet.</Text>
-          )}
-        </View>
-      );
-    }
-
-    if (activeTab === "Targets") {
-      return (
-        <View style={styles.panel}>
-          {extraData.targets.map((target) => (
-            <InfoLine
-              key={target._id || target.id || target.name}
-              label={target.name || target.period || "Target"}
-              value={target.value || target.amount || target.status || "Loaded"}
-            />
-          ))}
-          {!extraData.targets.length && (
-            <Text style={styles.emptyText}>No targets loaded.</Text>
           )}
         </View>
       );
@@ -411,13 +393,15 @@ function InfoLine({ label, value }) {
   );
 }
 
-function PersonRow({ canRemove, onRemove, person, removing }) {
+function PersonRow({ canRemove, onPress, onRemove, person, removing }) {
   const name = getDisplayName(person, "Representative");
   const appId = person.appId || person.repAppId || person.code || "No App ID";
   const avatar = getProfilePicture(person);
+  const active = isMemberActive(person);
+  const joinedDate = person.joinedAt || person.joinDate || person.createdAt || person.employmentStartDate;
 
   return (
-    <View style={styles.personRow}>
+    <Pressable onPress={onPress} style={styles.personRow}>
       {avatar ? (
         <Image source={{ uri: avatar }} style={styles.personAvatar} />
       ) : (
@@ -428,7 +412,11 @@ function PersonRow({ canRemove, onRemove, person, removing }) {
       <View style={styles.personText}>
         <Text style={styles.personName}>{name}</Text>
         <Text style={styles.personSub}>{appId}</Text>
+        <Text style={styles.personJoined}>Joined {formatDate(joinedDate)}</Text>
       </View>
+      <Text style={active ? styles.memberActivePill : styles.memberInactivePill}>
+        {active ? "Active" : "Inactive"}
+      </Text>
       {canRemove ? (
         <Pressable
           disabled={removing}
@@ -438,8 +426,23 @@ function PersonRow({ canRemove, onRemove, person, removing }) {
           <Text style={styles.removeButtonText}>{removing ? "…" : "Remove"}</Text>
         </Pressable>
       ) : null}
-    </View>
+      <Ionicons color={colors.textMuted} name="chevron-forward" size={18} />
+    </Pressable>
   );
+}
+
+function getMemberJoinedTime(member) {
+  const value = member.joinedAt || member.joinDate || member.createdAt || member.employmentStartDate;
+  const time = value ? new Date(value).getTime() : 0;
+  return Number.isNaN(time) ? 0 : time;
+}
+
+function isMemberActive(member) {
+  const status = String(member.status || member.employmentStatus || "").toLowerCase();
+  if (member.isActive === false || member.active === false || member.disabled === true) return false;
+  if (member.resignedAt || member.deactivatedAt || member.leftAt) return false;
+  if (["inactive", "not active", "resigned", "terminated", "disabled"].includes(status)) return false;
+  return true;
 }
 
 const styles = StyleSheet.create({
@@ -709,6 +712,31 @@ const styles = StyleSheet.create({
   personSub: {
     color: colors.textSecondary,
     fontSize: scaleFont(12),
+  },
+  personJoined: {
+    color: colors.textMuted,
+    fontSize: scaleFont(11),
+    fontWeight: "700",
+  },
+  memberActivePill: {
+    backgroundColor: "#dff8ec",
+    borderRadius: 6,
+    color: "#087a45",
+    fontSize: scaleFont(11),
+    fontWeight: "900",
+    overflow: "hidden",
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+  },
+  memberInactivePill: {
+    backgroundColor: "#fee2e2",
+    borderRadius: 6,
+    color: colors.danger,
+    fontSize: scaleFont(11),
+    fontWeight: "900",
+    overflow: "hidden",
+    paddingHorizontal: 8,
+    paddingVertical: 5,
   },
   removeButton: {
     borderColor: colors.danger,

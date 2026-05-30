@@ -1,5 +1,7 @@
-export const getAccountId = (account = {}) =>
-  account._id || account.id || account.accountId;
+export const getAccountId = (account = {}) => {
+  const safeAccount = account || {};
+  return safeAccount._id || safeAccount.id || safeAccount.accountId;
+};
 
 export const getAccountName = (account = {}) =>
   account.accountName || account.name || 'Unnamed Account';
@@ -36,6 +38,24 @@ export const getAssignedRepIds = (account = {}) => {
       }
 
       return rep._id || rep.id || rep.userId || rep.fullName || rep.name || '';
+    })
+    .filter(Boolean);
+};
+
+export const getAssignedSalesTeamIds = (account = {}) => {
+  const salesTeam = account.salesTeamIds || account.salesTeam || account.assignedSalesTeam || [];
+
+  if (!Array.isArray(salesTeam)) {
+    return [];
+  }
+
+  return salesTeam
+    .map((member) => {
+      if (typeof member === 'string') {
+        return member;
+      }
+
+      return member._id || member.id || member.salesTeamId || '';
     })
     .filter(Boolean);
 };

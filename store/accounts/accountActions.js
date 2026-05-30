@@ -60,3 +60,17 @@ export const assignRepToAccountsBulk = (token, { accountIds, medicalRepId }) =>
       ...(medicalRepId ? { medicalRepId } : {}),
     },
   });
+
+export const createFocOverrides = (token, payload) =>
+  apiRequest('/foc-overrides', {
+    method: 'POST',
+    token,
+    body: payload,
+  });
+
+export const replaceFocOverrides = (token, accountId, payload) =>
+  apiRequest(`/foc-overrides/${accountId}`, {
+    method: 'PATCH',
+    token,
+    body: payload,
+  });

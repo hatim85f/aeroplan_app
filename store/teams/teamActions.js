@@ -65,6 +65,18 @@ export const getLine = (token, lineId) =>
     token,
   });
 
+export const getLineProducts = (token, lineId) =>
+  apiRequest(`/lines/${lineId}/products`, {
+    token,
+  });
+
+export const assignProductsToLine = (token, lineId, productIds) =>
+  apiRequest(`/lines/${lineId}/products`, {
+    method: "PATCH",
+    token,
+    body: { productIds },
+  });
+
 export const createLine = (token, payload) =>
   apiRequest("/lines", {
     method: "POST",
@@ -93,11 +105,6 @@ export const removeLineMember = (token, lineId, userId) =>
 
 export const getTeamsDashboard = (token) =>
   apiRequest("/teams/dashboard", {
-    token,
-  });
-
-export const getTeamTargets = (token, teamId) =>
-  apiRequest(`/teams/${teamId}/targets`, {
     token,
   });
 

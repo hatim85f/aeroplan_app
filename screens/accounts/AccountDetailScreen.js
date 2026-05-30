@@ -21,6 +21,7 @@ import {
   selectAccountForVisit,
   unselectAccountForVisit,
 } from '../../store/accounts/accountActions';
+import { getSalesTeamByAccount } from '../../store/salesTeam/salesTeamActions';
 import {
   formatVisitDate,
   formatVisitTime,
@@ -30,12 +31,21 @@ import {
   getAccountId,
   getAccountName,
   getAccountTerritory,
+  getAssignedSalesTeamIds,
   getAssignedRepIds,
   getContactPersonEmail,
   getGoogleMapsLink,
   isAccountSelectedForVisit,
 } from './accountUtils';
 import { getRepLabel, loadAccessibleTeamMembers } from './accountMemberUtils';
+import {
+  asSalesTeamList,
+  getSalesTeamEmail,
+  getSalesTeamMemberId,
+  getSalesTeamMemberName,
+  getSalesTeamPhone,
+  getSalesTeamPosition,
+} from '../salesTeam/salesTeamUtils';
 
 export default function AccountDetailScreen({ navigation, route, userDetails }) {
   const insets = useSafeAreaInsets();
@@ -45,6 +55,7 @@ export default function AccountDetailScreen({ navigation, route, userDetails }) 
   const accountId = getAccountId(initialAccount);
   const [account, setAccount] = useState(initialAccount);
   const [teamMembers, setTeamMembers] = useState([]);
+  const [salesPeople, setSalesPeople] = useState([]);
   const [loading, setLoading] = useState(false);
 
   const loadAccount = useCallback(async () => {
@@ -71,12 +82,34 @@ export default function AccountDetailScreen({ navigation, route, userDetails }) 
     }
   }, [token]);
 
+  const loadSalesPeople = useCallback(async () => {
+    if (!token || !accountId) return;
+
+    try {
+      const result = await getSalesTeamByAccount(token, accountId);
+      setSalesPeople(asSalesTeamList(result));
+    } catch {
+      setSalesPeople([]);
+    }
+  }, [accountId, token]);
+
   useEffect(() => {
     loadAccount();
     loadTeamMembers();
-  }, [loadAccount, loadTeamMembers]);
+    loadSalesPeople();
+  }, [loadAccount, loadSalesPeople, loadTeamMembers]);
 
   const reps = getAssignedRepIds(account);
+  const assignedSalesTeamIds = getAssignedSalesTeamIds(account);
+  const embeddedSalesPeople = [
+    ...(Array.isArray(account.salesTeam) ? account.salesTeam : []),
+    ...(Array.isArray(account.assignedSalesTeam) ? account.assignedSalesTeam : []),
+  ].filter((member) => member && typeof member === 'object');
+  const visibleSalesPeople = embeddedSalesPeople.length
+    ? embeddedSalesPeople
+    : salesPeople.length
+      ? salesPeople
+      : assignedSalesTeamIds.map((memberId) => ({ _id: memberId, fullName: memberId }));
   const visit = account.lastPlannedVisit || {};
   const mapsLink = getGoogleMapsLink(account);
   const contactEmail = getContactPersonEmail(account);
@@ -120,11 +153,16 @@ export default function AccountDetailScreen({ navigation, route, userDetails }) 
     }
   };
 
+  const handleRefresh = () => {
+    loadAccount();
+    loadSalesPeople();
+  };
+
   return (
     <SafeAreaView style={[styles.root, { marginTop: Math.max(insets.top, 26) }]}>
       <ScrollView
         contentContainerStyle={styles.container}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={loadAccount} />}
+        refreshControl={<RefreshControl refreshing={loading} onRefresh={handleRefresh} />}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>
@@ -221,6 +259,16 @@ export default function AccountDetailScreen({ navigation, route, userDetails }) 
           </View>
         </InfoCard>
 
+        {visibleSalesPeople.length ? (
+          <InfoCard title="Assigned Salespeople" icon="account-tie-outline">
+            <View style={styles.salesPeopleList}>
+              {visibleSalesPeople.map((member) => (
+                <SalesPersonRow key={getSalesTeamMemberId(member) || getSalesTeamMemberName(member)} member={member} />
+              ))}
+            </View>
+          </InfoCard>
+        ) : null}
+
         {isManager ? (
           <InfoCard title="Last Planned Visit" icon="calendar-month-outline">
             <View style={styles.visitGrid}>
@@ -232,6 +280,13 @@ export default function AccountDetailScreen({ navigation, route, userDetails }) 
         ) : null}
 
         <View style={styles.actions}>
+          <Pressable
+            onPress={() => navigation.navigate('CreateOrder', { account })}
+            style={[styles.outlineAction, styles.primaryAction]}
+          >
+            <Ionicons color={colors.white} name="cart-outline" size={18} />
+            <Text style={[styles.outlineActionText, styles.primaryActionText]}>Create Order</Text>
+          </Pressable>
           {isManager ? (
             <Pressable
               onPress={() => navigation.navigate('CreateAccount', { account, returnRoute: 'AccountDetail' })}
@@ -289,6 +344,37 @@ function VisitItem({ icon, label }) {
     <View style={styles.visitItem}>
       <Ionicons color={colors.textPrimary} name={icon} size={18} />
       <Text numberOfLines={2} style={styles.visitLabel}>{label}</Text>
+    </View>
+  );
+}
+
+function SalesPersonRow({ member }) {
+  const phone = getSalesTeamPhone(member);
+  const email = getSalesTeamEmail(member);
+
+  return (
+    <View style={styles.salesPersonCard}>
+      <View style={styles.salesPersonAvatar}>
+        <Text style={styles.salesPersonAvatarText}>{getSalesTeamMemberName(member).slice(0, 2).toUpperCase()}</Text>
+      </View>
+      <View style={styles.salesPersonCopy}>
+        <Text numberOfLines={1} style={styles.salesPersonName}>{getSalesTeamMemberName(member)}</Text>
+        <Text numberOfLines={1} style={styles.salesPersonMeta}>{getSalesTeamPosition(member)}</Text>
+        <View style={styles.salesPersonActions}>
+          {phone ? (
+            <Pressable onPress={() => Linking.openURL(`tel:${phone}`)} style={styles.miniContactButton}>
+              <Ionicons color={colors.primary} name="call-outline" size={14} />
+              <Text style={styles.miniContactText}>{phone}</Text>
+            </Pressable>
+          ) : null}
+          {email ? (
+            <Pressable onPress={() => Linking.openURL(`mailto:${email}`)} style={styles.miniContactButton}>
+              <Ionicons color={colors.primary} name="mail-outline" size={14} />
+              <Text numberOfLines={1} style={styles.miniContactText}>{email}</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
     </View>
   );
 }
@@ -552,6 +638,68 @@ const styles = StyleSheet.create({
     fontSize: scaleFont(12),
     fontWeight: '800',
     maxWidth: globalWidth('66%'),
+  },
+  salesPeopleList: {
+    gap: globalWidth('2%'),
+  },
+  salesPersonCard: {
+    alignItems: 'center',
+    backgroundColor: colors.backgroundColor,
+    borderColor: colors.border,
+    borderRadius: 8,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: globalWidth('2.6%'),
+    padding: globalWidth('2.6%'),
+  },
+  salesPersonAvatar: {
+    alignItems: 'center',
+    backgroundColor: colors.primaryLight,
+    borderRadius: 18,
+    height: globalWidth('9.2%'),
+    justifyContent: 'center',
+    width: globalWidth('9.2%'),
+  },
+  salesPersonAvatarText: {
+    color: colors.primary,
+    fontSize: scaleFont(12),
+    fontWeight: '900',
+  },
+  salesPersonCopy: {
+    flex: 1,
+    gap: 5,
+  },
+  salesPersonName: {
+    color: colors.textPrimary,
+    fontSize: scaleFont(13),
+    fontWeight: '900',
+  },
+  salesPersonMeta: {
+    color: colors.textSecondary,
+    fontSize: scaleFont(11),
+  },
+  salesPersonActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: globalWidth('1.8%'),
+  },
+  miniContactButton: {
+    alignItems: 'center',
+    backgroundColor: colors.white,
+    borderColor: colors.border,
+    borderRadius: 7,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: 4,
+    maxWidth: '100%',
+    paddingHorizontal: globalWidth('2%'),
+    paddingVertical: globalWidth('1.3%'),
+  },
+  miniContactText: {
+    color: colors.primary,
+    fontSize: scaleFont(11),
+    fontWeight: '800',
+    maxWidth: globalWidth('54%'),
   },
   visitGrid: {
     gap: globalWidth('2.6%'),

@@ -1,18 +1,34 @@
-export const productChannels = [
-  { key: 'direct', label: 'Direct', icon: 'truck-fast-outline', color: '#0f6fff' },
-  { key: 'upp', label: 'UPP', icon: 'store-outline', color: '#6b46ff' },
-  { key: 'institutional', label: 'Institutional', icon: 'domain', color: '#f58220' },
-];
-
-export const emptyChannelPrices = {
+export const emptyChannelPricing = {
+  channelId: '',
   cifUsd: '',
   wholesaleAed: '',
   retailAed: '',
+  defaultFocPercentage: '',
+  focNotes: '',
+  targetValueBasis: 'cifUsd',
+  targetCurrency: 'USD',
 };
 
-export const emptyChannelFoc = {
-  percentage: '',
-  notes: '',
+export const targetValueBasisOptions = [
+  { label: 'CIF USD', value: 'cifUsd', currency: 'USD' },
+  { label: 'Wholesale AED', value: 'wholesaleAed', currency: 'AED' },
+  { label: 'Retail AED', value: 'retailAed', currency: 'AED' },
+];
+
+export const targetCurrencyOptions = ['USD', 'AED'];
+
+export const getDefaultTargetCurrency = (basis) =>
+  targetValueBasisOptions.find((option) => option.value === basis)?.currency || 'USD';
+
+export const normalizeTargetValueBasis = (basis) =>
+  targetValueBasisOptions.some((option) => option.value === basis) ? basis : 'cifUsd';
+
+export const normalizeTargetCurrency = (currency, basis = 'cifUsd') =>
+  targetCurrencyOptions.includes(currency) ? currency : getDefaultTargetCurrency(basis);
+
+export const getTargetValueBasisLabel = (basis) => {
+  const normalized = normalizeTargetValueBasis(basis);
+  return targetValueBasisOptions.find((option) => option.value === normalized)?.label || 'CIF USD';
 };
 
 export const createEmptyProductForm = () => ({
@@ -20,19 +36,11 @@ export const createEmptyProductForm = () => ({
   productNickname: '',
   description: '',
   lineId: '',
+  lineName: '',
   imageUrl: '',
   status: 'active',
   isActive: true,
-  prices: {
-    direct: { ...emptyChannelPrices },
-    upp: { ...emptyChannelPrices },
-    institutional: { ...emptyChannelPrices },
-  },
-  defaultFoc: {
-    direct: { ...emptyChannelFoc },
-    upp: { ...emptyChannelFoc },
-    institutional: { ...emptyChannelFoc },
-  },
+  channelPricing: [],
 });
 
 export const asProductList = (result) => {
@@ -50,28 +58,37 @@ export const getProductFromResult = (result) =>
   result ||
   {};
 
-export const getProductId = (product = {}) =>
-  product._id || product.id || product.productId;
+export const getProductId = (product = {}) => {
+  const safeProduct = product || {};
+  return safeProduct._id || safeProduct.id || safeProduct.productId;
+};
 
-export const getProductName = (product = {}) =>
-  product.productName || product.name || 'Unnamed Product';
+export const getProductName = (product = {}) => {
+  const safeProduct = product || {};
+  return safeProduct.productName || safeProduct.name || 'Unnamed Product';
+};
 
-export const getProductNickname = (product = {}) =>
-  product.productNickname || product.nickname || '-';
+export const getProductNickname = (product = {}) => {
+  const safeProduct = product || {};
+  return safeProduct.productNickname || safeProduct.nickname || '-';
+};
 
 export const getProductLineLabel = (product = {}, lineMap = {}) => {
-  const lineId = product.lineId || product.line?.lineId || product.line?._id || '';
+  const safeProduct = product || {};
+  const lineId = safeProduct.lineId || safeProduct.line?.lineId || safeProduct.line?._id || '';
   const lineName =
-    product.lineName ||
-    product.line?.lineName ||
-    product.line?.name ||
+    safeProduct.lineName ||
+    safeProduct.line?.lineName ||
+    safeProduct.line?.name ||
     lineMap[lineId];
 
   return lineName && lineId && lineName !== lineId ? `${lineName} (${lineId})` : lineName || lineId || '-';
 };
 
-export const isProductActive = (product = {}) =>
-  product.isActive !== false && product.status !== 'inactive';
+export const isProductActive = (product = {}) => {
+  const safeProduct = product || {};
+  return safeProduct.isActive !== false && safeProduct.status !== 'inactive';
+};
 
 export const formatMoney = (value) => {
   const numberValue = Number(value);
@@ -83,57 +100,95 @@ export const toNumberOrZero = (value) => {
   return Number.isFinite(numberValue) ? numberValue : 0;
 };
 
-export const productToForm = (product = {}) => {
-  const form = createEmptyProductForm();
+export const getPricingChannelId = (pricing = {}) => {
+  if (typeof pricing.channelId === 'object' && pricing.channelId) {
+    return pricing.channelId._id || pricing.channelId.id || pricing.channelId.channelId || '';
+  }
 
-  return {
-    ...form,
-    productName: product.productName || product.name || '',
-    productNickname: product.productNickname || product.nickname || '',
-    description: product.description || '',
-    lineId: product.lineId || product.line?.lineId || product.line?._id || '',
-    imageUrl: product.imageUrl || product.image || product.productImage || '',
-    status: product.status || (product.isActive === false ? 'inactive' : 'active'),
-    isActive: product.isActive !== false && product.status !== 'inactive',
-    prices: productChannels.reduce((prices, channel) => ({
-      ...prices,
-      [channel.key]: {
-        cifUsd: String(product.prices?.[channel.key]?.cifUsd ?? ''),
-        wholesaleAed: String(product.prices?.[channel.key]?.wholesaleAed ?? ''),
-        retailAed: String(product.prices?.[channel.key]?.retailAed ?? ''),
-      },
-    }), {}),
-    defaultFoc: productChannels.reduce((foc, channel) => ({
-      ...foc,
-      [channel.key]: {
-        percentage: String(product.defaultFoc?.[channel.key]?.percentage ?? ''),
-        notes: product.defaultFoc?.[channel.key]?.notes || '',
-      },
-    }), {}),
-  };
+  return pricing.channelId || pricing.salesChannelId || pricing.channel?._id || pricing.channel?.id || '';
 };
 
-export const formToPayload = (form) => ({
+export const getPricingChannelName = (pricing = {}, fallbackChannel = {}) =>
+  pricing.channelName ||
+  pricing.channel?.channelName ||
+  pricing.channelId?.channelName ||
+  fallbackChannel.channelName ||
+  fallbackChannel.name ||
+  'Sales Channel';
+
+export const getPricingChannelKey = (pricing = {}, fallbackChannel = {}) =>
+  pricing.channelKey ||
+  pricing.channel?.channelKey ||
+  pricing.channelId?.channelKey ||
+  fallbackChannel.channelKey ||
+  fallbackChannel.key ||
+  '';
+
+export const getPricingFocEnabled = (pricing = {}, fallbackChannel = {}) => {
+  if (typeof pricing.focEnabled === 'boolean') return pricing.focEnabled;
+  if (typeof pricing.channel?.focEnabled === 'boolean') return pricing.channel.focEnabled;
+  if (typeof pricing.channelId?.focEnabled === 'boolean') return pricing.channelId.focEnabled;
+  if (typeof fallbackChannel.focEnabled === 'boolean') return fallbackChannel.focEnabled;
+  return true;
+};
+
+export const getProductChannelPricing = (product = {}) =>
+  Array.isArray(product.channelPricing) ? product.channelPricing : [];
+
+export const productToForm = (product = {}) => ({
+  ...createEmptyProductForm(),
+  productName: product.productName || product.name || '',
+  productNickname: product.productNickname || product.nickname || '',
+  description: product.description || '',
+  lineId: product.lineId || product.line?.lineId || product.line?._id || '',
+  lineName: product.lineName || product.line?.lineName || product.line?.name || '',
+  imageUrl: product.imageUrl || product.image || product.productImage || '',
+  status: product.status || (product.isActive === false ? 'inactive' : 'active'),
+  isActive: product.isActive !== false && product.status !== 'inactive',
+  channelPricing: getProductChannelPricing(product).map((pricing) => ({
+    channelId: getPricingChannelId(pricing),
+    channelName: getPricingChannelName(pricing),
+    channelKey: getPricingChannelKey(pricing),
+    focEnabled: getPricingFocEnabled(pricing),
+    cifUsd: String(pricing.cifUsd ?? ''),
+    wholesaleAed: String(pricing.wholesaleAed ?? ''),
+    retailAed: String(pricing.retailAed ?? ''),
+    defaultFocPercentage: String(pricing.defaultFocPercentage ?? pricing.defaultFoc?.percentage ?? ''),
+    focNotes: pricing.focNotes || pricing.defaultFoc?.notes || '',
+    targetValueBasis: normalizeTargetValueBasis(pricing.targetValueBasis),
+    targetCurrency: normalizeTargetCurrency(pricing.targetCurrency, pricing.targetValueBasis),
+  })),
+});
+
+export const formToPayload = (form, channelMap = {}) => ({
   productName: form.productName.trim(),
   productNickname: form.productNickname.trim(),
   description: form.description.trim(),
   lineId: form.lineId.trim(),
+  ...(form.lineName?.trim() ? { lineName: form.lineName.trim() } : {}),
   imageUrl: form.imageUrl.trim(),
   status: form.isActive ? 'active' : 'inactive',
   isActive: form.isActive,
-  prices: productChannels.reduce((prices, channel) => ({
-    ...prices,
-    [channel.key]: {
-      cifUsd: toNumberOrZero(form.prices[channel.key].cifUsd),
-      wholesaleAed: toNumberOrZero(form.prices[channel.key].wholesaleAed),
-      retailAed: toNumberOrZero(form.prices[channel.key].retailAed),
-    },
-  }), {}),
-  defaultFoc: productChannels.reduce((foc, channel) => ({
-    ...foc,
-    [channel.key]: {
-      percentage: toNumberOrZero(form.defaultFoc[channel.key].percentage),
-      notes: form.defaultFoc[channel.key].notes.trim(),
-    },
-  }), {}),
+  channelPricing: form.channelPricing.map((pricing) => {
+    const channel = channelMap[pricing.channelId] || {};
+    const focEnabled =
+      typeof channel.focEnabled === 'boolean'
+        ? channel.focEnabled
+        : pricing.focEnabled !== false;
+    const payload = {
+      channelId: pricing.channelId,
+      cifUsd: toNumberOrZero(pricing.cifUsd),
+      wholesaleAed: toNumberOrZero(pricing.wholesaleAed),
+        retailAed: toNumberOrZero(pricing.retailAed),
+        targetValueBasis: normalizeTargetValueBasis(pricing.targetValueBasis),
+        targetCurrency: normalizeTargetCurrency(pricing.targetCurrency, pricing.targetValueBasis),
+      };
+
+    if (focEnabled) {
+      payload.defaultFocPercentage = toNumberOrZero(pricing.defaultFocPercentage);
+      payload.focNotes = pricing.focNotes.trim();
+    }
+
+    return payload;
+  }),
 });

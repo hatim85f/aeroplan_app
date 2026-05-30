@@ -238,7 +238,7 @@ export default function AccountsScreen({ navigation, userDetails }) {
               </Pressable>
               <Text style={styles.title}>Accounts</Text>
               <Pressable
-                onPress={() => navigation.navigate('CreateAccount', { returnRoute: 'Accounts' })}
+                onPress={() => navigation.navigate('CreateAccount', { account: null, returnRoute: 'Accounts' })}
                 style={styles.addButton}
               >
                 <Ionicons color={colors.white} name="add" size={18} />

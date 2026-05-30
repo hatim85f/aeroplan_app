@@ -19,7 +19,21 @@ import { scaleFont } from '../../constants/globalWidth';
 import { canManageStructure } from '../../constants/roles';
 import { getDisplayName, getProfilePicture } from '../../constants/profile';
 import { createTeamInvitation } from '../../store/teamInvitations/teamInvitationActions';
-import { deleteLine, getLine, removeLineMember } from '../../store/teams/teamActions';
+import {
+  assignProductsToLine,
+  deleteLine,
+  getLine,
+  getLineProducts,
+  removeLineMember,
+} from '../../store/teams/teamActions';
+import { listProducts } from '../../store/products/productActions';
+import {
+  asProductList,
+  getProductId,
+  getProductLineLabel,
+  getProductName,
+  getProductNickname,
+} from '../products/productUtils';
 import { asList, getInitials, getLineLogo, getLineName } from '../teams/teamUtils';
 
 export default function LineDetailScreen({ navigation, route, userDetails }) {
@@ -31,23 +45,33 @@ export default function LineDetailScreen({ navigation, route, userDetails }) {
 
   const [lineData, setLineData] = useState(initialLine);
   const [members, setMembers] = useState(asList(initialLine.members, []));
+  const [lineProducts, setLineProducts] = useState([]);
+  const [allProducts, setAllProducts] = useState([]);
   const [loading, setLoading] = useState(false);
   const [memberQuery, setMemberQuery] = useState('');
+  const [productQuery, setProductQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState('all');
   const [appId, setAppId] = useState('');
   const [inviting, setInviting] = useState(false);
   const [removingId, setRemovingId] = useState(null);
+  const [assigningProducts, setAssigningProducts] = useState(false);
+  const [savingProducts, setSavingProducts] = useState(false);
+  const [selectedProductIds, setSelectedProductIds] = useState([]);
 
   const loadLine = useCallback(async () => {
     if (!token || !lineId) return;
     try {
       setLoading(true);
-      const result = await getLine(token, lineId);
+      const [result, productsResult] = await Promise.all([
+        getLine(token, lineId),
+        getLineProducts(token, lineId).catch(() => null),
+      ]);
       const line = result?.data?.line || result?.data || result || {};
       if (line.lineId || line.lineName || line._id) {
         setLineData(line);
       }
       setMembers(asList(line, ['members']));
+      setLineProducts(getProductsFromLineResult(productsResult));
     } catch {
       // fall back to route params silently
     } finally {
@@ -76,6 +100,24 @@ export default function LineDetailScreen({ navigation, route, userDetails }) {
         .includes(q),
     );
   }, [members, memberQuery, activeFilter]);
+
+  const assignedProductIds = useMemo(
+    () => new Set(lineProducts.map((product) => getProductId(product)).filter(Boolean)),
+    [lineProducts],
+  );
+
+  const selectableProducts = useMemo(() => {
+    const q = productQuery.trim().toLowerCase();
+    const list = allProducts.length ? allProducts : lineProducts;
+    if (!q) return list;
+    return list.filter((product) =>
+      [getProductName(product), getProductNickname(product), product.lineName, product.lineId]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(q),
+    );
+  }, [allProducts, lineProducts, productQuery]);
 
   const handleSendInvite = async () => {
     const repAppId = appId.trim();
@@ -123,6 +165,54 @@ export default function LineDetailScreen({ navigation, route, userDetails }) {
         },
       ],
     );
+  };
+
+  const openProductAssignment = async () => {
+    try {
+      setAssigningProducts(true);
+      setSelectedProductIds(lineProducts.map((product) => getProductId(product)).filter(Boolean));
+      if (!allProducts.length) {
+        const result = await listProducts(token, { page: 1, limit: 500, status: 'active' });
+        setAllProducts(asProductList(result));
+      }
+    } catch (error) {
+      Alert.alert('Products failed', error.message);
+    }
+  };
+
+  const cancelProductAssignment = () => {
+    setAssigningProducts(false);
+    setProductQuery('');
+    setSelectedProductIds([]);
+  };
+
+  const toggleProduct = (product) => {
+    const productId = getProductId(product);
+    if (!productId || assignedProductIds.has(productId)) return;
+    setSelectedProductIds((current) =>
+      current.includes(productId)
+        ? current.filter((id) => id !== productId)
+        : [...current, productId],
+    );
+  };
+
+  const saveLineProducts = async () => {
+    if (!selectedProductIds.length) {
+      Alert.alert('No products selected', 'Select at least one product for this line.');
+      return;
+    }
+    try {
+      setSavingProducts(true);
+      await assignProductsToLine(token, currentLineId, selectedProductIds);
+      const result = await getLineProducts(token, currentLineId);
+      setLineProducts(getProductsFromLineResult(result));
+      cancelProductAssignment();
+      Alert.alert('Products updated', 'Products have been assigned to this line.');
+    } catch (error) {
+      Alert.alert('Assign products failed', error.message);
+    } finally {
+      setSavingProducts(false);
+    }
   };
 
   const handleRemoveMember = (member) => {
@@ -233,6 +323,90 @@ export default function LineDetailScreen({ navigation, route, userDetails }) {
             </Pressable>
           </View>
         ) : null}
+
+        <View style={styles.productsCard}>
+          <View style={styles.cardHeaderRow}>
+            <View style={styles.cardHeaderCopy}>
+              <Text style={styles.sectionTitle}>Line Products ({lineProducts.length})</Text>
+              <Text style={styles.metricCaption}>Product metadata for planning and line analysis.</Text>
+            </View>
+            {isManager ? (
+              <Pressable
+                disabled={savingProducts}
+                hitSlop={8}
+                onPress={openProductAssignment}
+                style={[styles.assignProductsButton, savingProducts && styles.inviteButtonDisabled]}
+              >
+                <Ionicons color={colors.white} name="swap-horizontal-outline" size={17} />
+                <Text style={styles.assignProductsButtonText}>Assign products to line</Text>
+              </Pressable>
+            ) : null}
+          </View>
+
+          {assigningProducts ? (
+            <View style={styles.productAssignPanel}>
+              <View style={styles.searchBox}>
+                <Ionicons color={colors.textMuted} name="search" size={18} />
+                <TextInput
+                  onChangeText={setProductQuery}
+                  placeholder="Search products..."
+                  placeholderTextColor={colors.textMuted}
+                  style={styles.searchInput}
+                  value={productQuery}
+                />
+                {productQuery ? (
+                  <Pressable onPress={() => setProductQuery('')}>
+                    <Ionicons color={colors.textMuted} name="close-circle" size={18} />
+                  </Pressable>
+                ) : null}
+              </View>
+              <Text style={styles.selectionHint}>{selectedProductIds.length} selected</Text>
+              {selectableProducts.map((product) => {
+                const productId = getProductId(product);
+                const alreadyAssigned = assignedProductIds.has(productId);
+                const selected = selectedProductIds.includes(productId);
+                return (
+                  <Pressable
+                    disabled={alreadyAssigned}
+                    key={productId}
+                    onPress={() => toggleProduct(product)}
+                    style={[
+                      styles.productOption,
+                      selected && styles.productOptionSelected,
+                      alreadyAssigned && styles.productOptionDisabled,
+                    ]}
+                  >
+                    <View style={styles.productOptionCopy}>
+                      <Text style={styles.productOptionTitle}>{getProductName(product)}</Text>
+                      <Text style={styles.productOptionMeta}>
+                        {getProductNickname(product)} · {alreadyAssigned ? 'Already in this line' : getProductLineLabel(product)}
+                      </Text>
+                    </View>
+                    <Ionicons
+                      color={selected ? colors.primary : colors.textMuted}
+                      name={selected ? 'checkmark-circle' : 'ellipse-outline'}
+                      size={21}
+                    />
+                  </Pressable>
+                );
+              })}
+              {!selectableProducts.length ? <Text style={styles.emptyText}>No products found.</Text> : null}
+              <View style={styles.productAssignActions}>
+                <Pressable disabled={savingProducts} onPress={cancelProductAssignment} style={styles.productCancelButton}>
+                  <Text style={styles.productCancelText}>Cancel</Text>
+                </Pressable>
+                <Pressable disabled={savingProducts} onPress={saveLineProducts} style={styles.productSaveButton}>
+                  <Text style={styles.productSaveText}>{savingProducts ? 'Saving...' : 'Save line products'}</Text>
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
+
+          {lineProducts.map((product) => (
+            <ProductRow key={getProductId(product)} product={product} />
+          ))}
+          {!lineProducts.length ? <Text style={styles.emptyText}>No products assigned to this line yet.</Text> : null}
+        </View>
 
         {isManager ? (
           <View style={styles.inviteCard}>
@@ -368,6 +542,29 @@ function MemberRow({ isManager, member, onRemove, removing }) {
       ) : null}
     </View>
   );
+}
+
+function ProductRow({ product }) {
+  return (
+    <View style={styles.productRow}>
+      <View style={styles.productIcon}>
+        <MaterialCommunityIcons color={colors.primary} name="package-variant-closed" size={19} />
+      </View>
+      <View style={styles.productRowCopy}>
+        <Text style={styles.productRowTitle}>{getProductName(product)}</Text>
+        <Text style={styles.productRowMeta}>{getProductNickname(product)}</Text>
+      </View>
+      <Text style={styles.productMetaBadge}>Line product</Text>
+    </View>
+  );
+}
+
+function getProductsFromLineResult(result) {
+  if (Array.isArray(result)) return result;
+  if (Array.isArray(result?.data)) return result.data;
+  if (Array.isArray(result?.products)) return result.products;
+  if (Array.isArray(result?.data?.products)) return result.data.products;
+  return [];
 }
 
 const styles = StyleSheet.create({
@@ -576,6 +773,153 @@ const styles = StyleSheet.create({
     color: colors.white,
     fontSize: scaleFont(14),
     fontWeight: '900',
+  },
+  productsCard: {
+    backgroundColor: colors.white,
+    borderColor: colors.border,
+    borderRadius: 8,
+    borderWidth: 1,
+    gap: 12,
+    padding: 16,
+  },
+  cardHeaderRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 10,
+  },
+  cardHeaderCopy: {
+    flex: 1,
+    gap: 4,
+  },
+  assignProductsButton: {
+    alignItems: 'center',
+    backgroundColor: colors.primary,
+    borderRadius: 8,
+    flexDirection: 'row',
+    gap: 6,
+    minHeight: 40,
+    paddingHorizontal: 12,
+  },
+  assignProductsButtonText: {
+    color: colors.white,
+    fontSize: scaleFont(11),
+    fontWeight: '900',
+  },
+  productAssignPanel: {
+    backgroundColor: colors.backgroundColor,
+    borderColor: colors.border,
+    borderRadius: 8,
+    borderWidth: 1,
+    gap: 10,
+    padding: 12,
+  },
+  selectionHint: {
+    color: colors.textSecondary,
+    fontSize: scaleFont(12),
+    fontWeight: '800',
+  },
+  productOption: {
+    alignItems: 'center',
+    backgroundColor: colors.white,
+    borderColor: colors.border,
+    borderRadius: 8,
+    borderWidth: 1,
+    flexDirection: 'row',
+    gap: 10,
+    padding: 12,
+  },
+  productOptionSelected: {
+    backgroundColor: colors.primaryLight,
+    borderColor: colors.primary,
+  },
+  productOptionDisabled: {
+    opacity: 0.72,
+  },
+  productOptionCopy: {
+    flex: 1,
+    gap: 3,
+  },
+  productOptionTitle: {
+    color: colors.textPrimary,
+    fontSize: scaleFont(13),
+    fontWeight: '900',
+  },
+  productOptionMeta: {
+    color: colors.textSecondary,
+    fontSize: scaleFont(11),
+    fontWeight: '800',
+  },
+  productAssignActions: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  productCancelButton: {
+    alignItems: 'center',
+    backgroundColor: colors.white,
+    borderColor: colors.border,
+    borderRadius: 8,
+    borderWidth: 1,
+    flex: 1,
+    justifyContent: 'center',
+    minHeight: 42,
+  },
+  productCancelText: {
+    color: colors.textPrimary,
+    fontSize: scaleFont(12),
+    fontWeight: '900',
+  },
+  productSaveButton: {
+    alignItems: 'center',
+    backgroundColor: colors.primary,
+    borderRadius: 8,
+    flex: 1,
+    justifyContent: 'center',
+    minHeight: 42,
+  },
+  productSaveText: {
+    color: colors.white,
+    fontSize: scaleFont(12),
+    fontWeight: '900',
+  },
+  productRow: {
+    alignItems: 'center',
+    borderTopColor: colors.border,
+    borderTopWidth: 1,
+    flexDirection: 'row',
+    gap: 10,
+    paddingTop: 12,
+  },
+  productIcon: {
+    alignItems: 'center',
+    backgroundColor: colors.primaryLight,
+    borderRadius: 18,
+    height: 36,
+    justifyContent: 'center',
+    width: 36,
+  },
+  productRowCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  productRowTitle: {
+    color: colors.textPrimary,
+    fontSize: scaleFont(13),
+    fontWeight: '900',
+  },
+  productRowMeta: {
+    color: colors.textSecondary,
+    fontSize: scaleFont(11),
+    fontWeight: '800',
+  },
+  productMetaBadge: {
+    backgroundColor: colors.surfaceSoft,
+    borderRadius: 6,
+    color: colors.textSecondary,
+    fontSize: scaleFont(11),
+    fontWeight: '900',
+    overflow: 'hidden',
+    paddingHorizontal: 8,
+    paddingVertical: 5,
   },
   membersCard: {
     backgroundColor: colors.white,

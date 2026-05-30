@@ -23,13 +23,19 @@ import {
 } from '../../store/products/productActions';
 import {
   formatMoney,
+  getPricingChannelKey,
+  getPricingChannelName,
+  getPricingFocEnabled,
+  getProductChannelPricing,
   getProductFromResult,
   getProductId,
   getProductLineLabel,
   getProductName,
   getProductNickname,
+  getTargetValueBasisLabel,
+  normalizeTargetCurrency,
+  normalizeTargetValueBasis,
   isProductActive,
-  productChannels,
 } from './productUtils';
 
 export default function ProductDetailsScreen({ navigation, route, userDetails }) {
@@ -168,35 +174,53 @@ export default function ProductDetailsScreen({ navigation, route, userDetails })
           </View>
         ) : null}
 
-        {productChannels.map((channel) => (
+        {getProductChannelPricing(product).map((pricing, index) => (
           <ChannelCard
-            channel={channel}
-            foc={product.defaultFoc?.[channel.key]}
-            key={channel.key}
-            prices={product.prices?.[channel.key]}
+            key={pricing.channelId || pricing.channelKey || index}
+            pricing={pricing}
           />
         ))}
+        {!getProductChannelPricing(product).length ? (
+          <View style={styles.channelCard}>
+            <Text style={styles.channelTitle}>No sales channels</Text>
+            <Text style={styles.focNotes}>This product has no channel pricing configured.</Text>
+          </View>
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-function ChannelCard({ channel, foc = {}, prices = {} }) {
+function ChannelCard({ pricing = {} }) {
+  const focEnabled = getPricingFocEnabled(pricing);
+  const focPercentage = pricing.defaultFocPercentage ?? pricing.defaultFoc?.percentage ?? 0;
+  const targetValueBasis = normalizeTargetValueBasis(pricing.targetValueBasis);
+  const targetCurrency = normalizeTargetCurrency(pricing.targetCurrency, targetValueBasis);
+
   return (
     <View style={styles.channelCard}>
       <View style={styles.channelTitleRow}>
-        <View style={[styles.channelIcon, { backgroundColor: channel.color }]}>
-          <MaterialCommunityIcons color={colors.white} name={channel.icon} size={22} />
+        <View style={styles.channelIcon}>
+          <MaterialCommunityIcons color={colors.primary} name="tag-outline" size={22} />
         </View>
-        <Text style={styles.channelTitle}>{channel.label} Channel</Text>
+        <View style={styles.channelHeading}>
+          <Text style={styles.channelTitle}>{getPricingChannelName(pricing)}</Text>
+          <Text style={styles.channelKey}>{getPricingChannelKey(pricing) || 'Channel key'}</Text>
+        </View>
       </View>
       <View style={styles.priceGrid}>
-        <Metric label="CIF USD" value={`$${formatMoney(prices.cifUsd)}`} />
-        <Metric label="Wholesale AED" value={formatMoney(prices.wholesaleAed)} />
-        <Metric label="Retail AED" value={formatMoney(prices.retailAed)} />
-        <Metric label="Default FOC" value={`${formatMoney(foc.percentage)}%`} />
+        <Metric label="CIF USD" value={`$${formatMoney(pricing.cifUsd)}`} />
+        <Metric label="Wholesale AED" value={formatMoney(pricing.wholesaleAed)} />
+        <Metric label="Retail AED" value={formatMoney(pricing.retailAed)} />
+        <Metric label="FOC Status" value={focEnabled ? `${formatMoney(focPercentage)}%` : 'Not applicable'} />
       </View>
-      {foc.notes ? <Text style={styles.focNotes}>{foc.notes}</Text> : null}
+      {focEnabled && pricing.focNotes ? <Text style={styles.focNotes}>{pricing.focNotes}</Text> : null}
+      <View style={styles.targetCalculationRow}>
+        <MaterialCommunityIcons color={colors.primary} name="calculator-variant-outline" size={17} />
+        <Text style={styles.targetCalculationText}>
+          Target Calculation: {getTargetValueBasisLabel(targetValueBasis)} / {targetCurrency}
+        </Text>
+      </View>
     </View>
   );
 }
@@ -368,15 +392,25 @@ const styles = StyleSheet.create({
   },
   channelIcon: {
     alignItems: 'center',
+    backgroundColor: colors.primaryLight,
     borderRadius: 8,
     height: globalWidth('9.5%'),
     justifyContent: 'center',
     width: globalWidth('9.5%'),
   },
+  channelHeading: {
+    flex: 1,
+    gap: 2,
+  },
   channelTitle: {
     color: colors.textPrimary,
     fontSize: scaleFont(16),
     fontWeight: '900',
+  },
+  channelKey: {
+    color: colors.textSecondary,
+    fontSize: scaleFont(11),
+    fontWeight: '700',
   },
   priceGrid: {
     flexDirection: 'row',
@@ -404,5 +438,20 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontSize: scaleFont(12),
     lineHeight: 18,
+  },
+  targetCalculationRow: {
+    alignItems: 'center',
+    backgroundColor: colors.surfaceSoft,
+    borderRadius: 8,
+    flexDirection: 'row',
+    gap: 7,
+    paddingHorizontal: globalWidth('3%'),
+    paddingVertical: globalWidth('2%'),
+  },
+  targetCalculationText: {
+    color: colors.textPrimary,
+    flex: 1,
+    fontSize: scaleFont(12),
+    fontWeight: '800',
   },
 });

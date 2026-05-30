@@ -16,15 +16,38 @@ import LinesScreen from "../screens/lines/LinesScreen";
 import ProductDetailsScreen from "../screens/products/ProductDetailsScreen";
 import ProductFormScreen from "../screens/products/ProductFormScreen";
 import ProductsListScreen from "../screens/products/ProductsListScreen";
+import FocOverrideDetailsScreen from "../screens/focOverrides/FocOverrideDetailsScreen";
+import FocOverrideFormScreen from "../screens/focOverrides/FocOverrideFormScreen";
+import FocOverridesListScreen from "../screens/focOverrides/FocOverridesListScreen";
+import FocLookupScreen from "../screens/focOverrides/FocLookupScreen";
+import CreateOrderScreen from "../screens/orders/CreateOrderScreen";
+import OrderDetailsScreen from "../screens/orders/OrderDetailsScreen";
+import OrdersHistoryScreen from "../screens/orders/OrdersHistoryScreen";
+import OrdersListScreen from "../screens/orders/OrdersListScreen";
 import EditProfileScreen from "../screens/profile/EditProfileScreen";
 import ProfileScreen from "../screens/profile/ProfileScreen";
+import SalesChannelDetailsScreen from "../screens/salesChannels/SalesChannelDetailsScreen";
+import SalesChannelFormScreen from "../screens/salesChannels/SalesChannelFormScreen";
+import SalesChannelsListScreen from "../screens/salesChannels/SalesChannelsListScreen";
+import SalesTeamDetailsScreen from "../screens/salesTeam/SalesTeamDetailsScreen";
+import SalesTeamFormScreen from "../screens/salesTeam/SalesTeamFormScreen";
+import SalesTeamListScreen from "../screens/salesTeam/SalesTeamListScreen";
+import MyTargetDashboardScreen from "../screens/targets/MyTargetDashboardScreen";
+import TargetAssignmentDetailsScreen from "../screens/targets/TargetAssignmentDetailsScreen";
+import TargetAssignmentFormScreen from "../screens/targets/TargetAssignmentFormScreen";
+import TargetAssignmentsListScreen from "../screens/targets/TargetAssignmentsListScreen";
+import TargetDashboardScreen from "../screens/targets/TargetDashboardScreen";
+import TargetPhasingFormScreen from "../screens/targets/TargetPhasingFormScreen";
+import TargetPhasingListScreen from "../screens/targets/TargetPhasingListScreen";
 import TeamInvitationsScreen from "../screens/teamInvitations/TeamInvitationsScreen";
 import TeamDetailScreen from "../screens/teams/TeamDetailScreen";
 import TeamFormScreen from "../screens/teams/TeamFormScreen";
+import TeamMemberDetailScreen from "../screens/teams/TeamMemberDetailScreen";
 import TeamsDashboardScreen from "../screens/teams/TeamsDashboardScreen";
 import { colors } from "../constants/colors";
 import { scaleFont } from '../constants/globalWidth';
 import { getDisplayName, getProfileInitials, getProfilePicture } from "../constants/profile";
+import { canManageStructure } from "../constants/roles";
 
 const Drawer = createDrawerNavigator();
 
@@ -35,6 +58,8 @@ export default function MainDrawerNavigator({
   onUserDetailsChanged,
   userDetails,
 }) {
+  const canManage = canManageStructure(userDetails?.user);
+
   return (
     <Drawer.Navigator
       drawerContent={(props) => (
@@ -82,6 +107,45 @@ export default function MainDrawerNavigator({
       <Drawer.Screen name="Products">
         {(props) => <ProductsListScreen {...props} userDetails={userDetails} />}
       </Drawer.Screen>
+      {canManage ? (
+        <Drawer.Screen name="FocOverrides">
+          {(props) => <FocOverridesListScreen {...props} userDetails={userDetails} />}
+        </Drawer.Screen>
+      ) : null}
+      <Drawer.Screen name="FocLookup">
+        {(props) => <FocLookupScreen {...props} userDetails={userDetails} />}
+      </Drawer.Screen>
+      {canManage ? (
+        <Drawer.Screen name="SalesChannels">
+          {(props) => <SalesChannelsListScreen {...props} userDetails={userDetails} />}
+        </Drawer.Screen>
+      ) : null}
+      <Drawer.Screen name="SalesTeam">
+        {(props) => <SalesTeamListScreen {...props} userDetails={userDetails} />}
+      </Drawer.Screen>
+      <Drawer.Screen name="Orders">
+        {(props) => <OrdersListScreen {...props} userDetails={userDetails} />}
+      </Drawer.Screen>
+      {canManage ? (
+        <Drawer.Screen name="TargetDashboard">
+          {(props) => <TargetDashboardScreen {...props} userDetails={userDetails} />}
+        </Drawer.Screen>
+      ) : null}
+      {canManage ? (
+        <Drawer.Screen name="TargetAssignments">
+          {(props) => <TargetAssignmentsListScreen {...props} userDetails={userDetails} />}
+        </Drawer.Screen>
+      ) : null}
+      {canManage ? (
+        <Drawer.Screen name="TargetPhasing">
+          {(props) => <TargetPhasingListScreen {...props} userDetails={userDetails} />}
+        </Drawer.Screen>
+      ) : null}
+      {!canManage ? (
+        <Drawer.Screen name="MyTargetDashboard">
+          {(props) => <MyTargetDashboardScreen {...props} userDetails={userDetails} />}
+        </Drawer.Screen>
+      ) : null}
       <Drawer.Screen
         name="EditProfile"
         options={{
@@ -111,6 +175,14 @@ export default function MainDrawerNavigator({
         }}
       >
         {(props) => <TeamDetailScreen {...props} userDetails={userDetails} />}
+      </Drawer.Screen>
+      <Drawer.Screen
+        name="TeamMemberDetail"
+        options={{
+          drawerItemStyle: { display: "none" },
+        }}
+      >
+        {(props) => <TeamMemberDetailScreen {...props} userDetails={userDetails} />}
       </Drawer.Screen>
       <Drawer.Screen
         name="TeamInvitations"
@@ -170,12 +242,112 @@ export default function MainDrawerNavigator({
         {(props) => <ProductFormScreen {...props} userDetails={userDetails} />}
       </Drawer.Screen>
       <Drawer.Screen
+        name="FocOverrideForm"
+        options={{
+          drawerItemStyle: { display: "none" },
+        }}
+      >
+        {(props) => <FocOverrideFormScreen {...props} userDetails={userDetails} />}
+      </Drawer.Screen>
+      <Drawer.Screen
+        name="FocOverrideDetails"
+        options={{
+          drawerItemStyle: { display: "none" },
+        }}
+      >
+        {(props) => <FocOverrideDetailsScreen {...props} userDetails={userDetails} />}
+      </Drawer.Screen>
+      <Drawer.Screen
         name="ProductDetail"
         options={{
           drawerItemStyle: { display: "none" },
         }}
       >
         {(props) => <ProductDetailsScreen {...props} userDetails={userDetails} />}
+      </Drawer.Screen>
+      <Drawer.Screen
+        name="CreateSalesChannel"
+        options={{
+          drawerItemStyle: { display: "none" },
+        }}
+      >
+        {(props) => <SalesChannelFormScreen {...props} userDetails={userDetails} />}
+      </Drawer.Screen>
+      <Drawer.Screen
+        name="SalesChannelDetail"
+        options={{
+          drawerItemStyle: { display: "none" },
+        }}
+      >
+        {(props) => <SalesChannelDetailsScreen {...props} userDetails={userDetails} />}
+      </Drawer.Screen>
+      <Drawer.Screen
+        name="SalesTeamForm"
+        options={{
+          drawerItemStyle: { display: "none" },
+        }}
+      >
+        {(props) => <SalesTeamFormScreen {...props} userDetails={userDetails} />}
+      </Drawer.Screen>
+      <Drawer.Screen
+        name="SalesTeamDetails"
+        options={{
+          drawerItemStyle: { display: "none" },
+        }}
+      >
+        {(props) => <SalesTeamDetailsScreen {...props} userDetails={userDetails} />}
+      </Drawer.Screen>
+      <Drawer.Screen
+        name="OrdersHistory"
+        options={{
+          drawerItemStyle: { display: "none" },
+        }}
+      >
+        {(props) => <OrdersHistoryScreen {...props} userDetails={userDetails} />}
+      </Drawer.Screen>
+      {canManage ? (
+        <Drawer.Screen
+          name="TargetAssignmentForm"
+          options={{
+            drawerItemStyle: { display: "none" },
+          }}
+        >
+          {(props) => <TargetAssignmentFormScreen {...props} userDetails={userDetails} />}
+        </Drawer.Screen>
+      ) : null}
+      <Drawer.Screen
+        name="TargetAssignmentDetails"
+        options={{
+          drawerItemStyle: { display: "none" },
+        }}
+      >
+        {(props) => <TargetAssignmentDetailsScreen {...props} userDetails={userDetails} />}
+      </Drawer.Screen>
+      {canManage ? (
+        <Drawer.Screen
+          name="TargetPhasingForm"
+          options={{
+            drawerItemStyle: { display: "none" },
+          }}
+        >
+          {(props) => <TargetPhasingFormScreen {...props} userDetails={userDetails} />}
+        </Drawer.Screen>
+      ) : null}
+      <Drawer.Screen
+        name="CreateOrder"
+        options={{
+          drawerItemStyle: { display: "none" },
+        }}
+      >
+        {(props) => <CreateOrderScreen {...props} userDetails={userDetails} />}
+      </Drawer.Screen>
+      <Drawer.Screen
+        name="OrderDetails"
+        options={{
+          drawerItemStyle: { display: "none" },
+        }}
+      >
+        {(props) => <OrderDetailsScreen {...props} userDetails={userDetails} />}
       </Drawer.Screen>
     </Drawer.Navigator>
   );
@@ -188,6 +360,7 @@ function AccountDrawerContent({ navigation, onLogout, state, userDetails }) {
   const role = user.role || "Medical Representative";
   const area = user.area || "North Region";
   const currentRoute = state.routeNames[state.index];
+  const canManage = canManageStructure(user);
 
   const drawerItem = ({ icon, label, routeName }) => (
     <DrawerItem
@@ -278,6 +451,63 @@ function AccountDrawerContent({ navigation, onLogout, state, userDetails }) {
             icon: "package-variant-closed",
             label: "Products",
             routeName: "Products",
+          })}
+          {canManage
+            ? drawerItem({
+                icon: "tag-multiple",
+                label: "Sales Channels",
+                routeName: "SalesChannels",
+              })
+            : null}
+          <Text style={styles.groupLabel}>Business Data</Text>
+          {drawerItem({
+            icon: "account-tie",
+            label: "Sales Team",
+            routeName: "SalesTeam",
+          })}
+          <Text style={styles.groupLabel}>Orders</Text>
+          {drawerItem({
+            icon: "cart",
+            label: "Orders",
+            routeName: "Orders",
+          })}
+          <Text style={styles.groupLabel}>Targeting and Forecast</Text>
+          {canManage
+            ? drawerItem({
+                icon: "view-dashboard-outline",
+                label: "Target Dashboard",
+                routeName: "TargetDashboard",
+              })
+            : drawerItem({
+                icon: "view-dashboard-outline",
+                label: "My Target Dashboard",
+                routeName: "MyTargetDashboard",
+              })}
+          {canManage
+            ? drawerItem({
+                icon: "target",
+                label: "Target Assignments",
+                routeName: "TargetAssignments",
+              })
+            : null}
+          {canManage
+            ? drawerItem({
+                icon: "chart-timeline-variant",
+                label: "Target Phasing",
+                routeName: "TargetPhasing",
+              })
+            : null}
+          {canManage
+            ? drawerItem({
+                icon: "ticket-percent",
+                label: "FOC Overrides",
+                routeName: "FocOverrides",
+              })
+            : null}
+          {drawerItem({
+            icon: "magnify",
+            label: "FOC Lookup",
+            routeName: "FocLookup",
           })}
           <Text style={styles.groupLabel}>Profile</Text>
           {drawerItem({
