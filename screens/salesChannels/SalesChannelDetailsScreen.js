@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../../constants/colors';
 import { globalWidth, scaleFont } from '../../constants/globalWidth';
 import { canManageStructure } from '../../constants/roles';
+import { navigateBack } from '../../navigation/navigationUtils';
 import {
   deleteSalesChannel,
   getSalesChannelById,
@@ -123,7 +124,7 @@ export default function SalesChannelDetailsScreen({ navigation, route, userDetai
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>
-          <Pressable onPress={() => navigation.navigate('SalesChannels')} style={styles.headerIcon}>
+          <Pressable onPress={() => navigateBack(navigation, 'SalesChannels')} style={styles.headerIcon}>
             <Ionicons color={colors.textPrimary} name="chevron-back" size={28} />
           </Pressable>
           <Text style={styles.title}>Channel Details</Text>

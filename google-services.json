@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "935957665705",
+    "project_id": "aeroplan-2b0e8",
+    "storage_bucket": "aeroplan-2b0e8.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:935957665705:android:b9950a618242a556c296b8",
+        "android_client_info": {
+          "package_name": "com.hatim85f.aeroplan"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "935957665705-44an17o7pnjm13qkr381jni6e5b40jrq.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCHXCfa0S5I7EPw_-TL21o0dbZ6fGVCvwM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "935957665705-44an17o7pnjm13qkr381jni6e5b40jrq.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

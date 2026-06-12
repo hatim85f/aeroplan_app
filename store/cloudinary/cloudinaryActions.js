@@ -1,6 +1,10 @@
 const CLOUDINARY_CLOUD_NAME = process.env.EXPO_PUBLIC_CLOUDINARY_CLOUD_NAME || 'dt3u7d1tv';
 const CLOUDINARY_UPLOAD_PRESET =
   process.env.EXPO_PUBLIC_CLOUDINARY_UPLOAD_PRESET || 'aeroplan_profile_unsigned';
+// Dedicated unsigned preset for voice notes — must have NO incoming transformation
+// and no allowed-formats restriction (the profile preset's g_auto crop breaks audio).
+const CLOUDINARY_MEDIA_PRESET =
+  process.env.EXPO_PUBLIC_CLOUDINARY_MEDIA_PRESET || 'aeroplan_media_unsigned';
 
 const getFileName = (uri) => {
   const name = uri?.split('/').pop();
@@ -87,4 +91,33 @@ export const uploadImageToCloudinary = async (asset, options = {}) => {
     resourceType: result.resource_type,
     original: result,
   };
+};
+
+// Upload a recorded voice note (local file uri) to Cloudinary via the auto endpoint.
+export const uploadVoiceNoteToCloudinary = async (uri, options = {}) => {
+  if (!uri) throw new Error('Audio file is required.');
+
+  const name = (uri.split('/').pop() || `voice-${Date.now()}.m4a`).replace(/\?.*$/, '');
+  const lower = name.toLowerCase();
+  const type = lower.endsWith('.mp4') || lower.endsWith('.m4a')
+    ? 'audio/m4a'
+    : lower.endsWith('.caf')
+      ? 'audio/x-caf'
+      : lower.endsWith('.3gp')
+        ? 'audio/3gpp'
+        : 'audio/mpeg';
+
+  const formData = new FormData();
+  formData.append('file', { uri, name, type });
+  formData.append('upload_preset', CLOUDINARY_MEDIA_PRESET);
+  formData.append('folder', options.folder || 'aeroplan/task-voice');
+
+  const response = await fetch(
+    `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/auto/upload`,
+    { method: 'POST', body: formData },
+  );
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error?.message || 'Voice note upload failed.');
+
+  return { url: result.secure_url || result.url, publicId: result.public_id, duration: result.duration };
 };

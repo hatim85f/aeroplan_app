@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppButton from '../../component/AppButton';
 import { colors } from '../../constants/colors';
 import { globalWidth, scaleFont } from '../../constants/globalWidth';
+import { navigateBack } from '../../navigation/navigationUtils';
 import { listOrders } from '../../store/orders/orderActions';
 import {
   asOrderList,
@@ -165,7 +166,7 @@ export default function OrdersHistoryScreen({ navigation, userDetails }) {
         ListHeaderComponent={
           <>
             <View style={styles.header}>
-              <Pressable onPress={() => navigation.navigate('Orders')} style={styles.iconButton}>
+              <Pressable onPress={() => navigateBack(navigation, 'Orders')} style={styles.iconButton}>
                 <Ionicons color={colors.textPrimary} name="chevron-back" size={27} />
               </Pressable>
               <View style={styles.headerCopy}>

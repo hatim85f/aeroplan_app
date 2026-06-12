@@ -16,11 +16,11 @@ export const parseApiResponse = async (response, { hasAuthToken = false } = {}) 
   const result = await response.json().catch(() => ({}));
 
   if (!response.ok || result.success === false) {
-    if (hasAuthToken && (response.status === 401 || response.status === 403)) {
+    if (hasAuthToken && response.status === 401) {
       await unauthorizedHandler?.();
     }
 
-    throw new Error(result.message || 'Something went wrong. Please try again.');
+    throw Object.assign(new Error(result.message || 'Something went wrong. Please try again.'), result);
   }
 
   return result;

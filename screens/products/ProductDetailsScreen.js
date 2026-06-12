@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../../constants/colors';
 import { globalWidth, scaleFont } from '../../constants/globalWidth';
 import { canManageStructure } from '../../constants/roles';
+import { navigateBack } from '../../navigation/navigationUtils';
 import {
   deleteProduct,
   getProductById,
@@ -124,7 +125,7 @@ export default function ProductDetailsScreen({ navigation, route, userDetails })
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>
-          <Pressable onPress={() => navigation.navigate('Products')} style={styles.headerIcon}>
+          <Pressable onPress={() => navigateBack(navigation, 'Products')} style={styles.headerIcon}>
             <Ionicons color={colors.textPrimary} name="chevron-back" size={28} />
           </Pressable>
           <Text style={styles.title}>Product Details</Text>

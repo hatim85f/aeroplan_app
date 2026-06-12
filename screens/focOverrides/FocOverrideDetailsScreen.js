@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../../constants/colors';
 import { globalWidth, scaleFont } from '../../constants/globalWidth';
 import { canManageStructure } from '../../constants/roles';
+import { navigateBack } from '../../navigation/navigationUtils';
 import { getFocOverrideByAccount } from '../../store/focOverrides/focOverrideActions';
 import {
   formatFocDate,
@@ -70,7 +71,7 @@ export default function FocOverrideDetailsScreen({ navigation, route, userDetail
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>
-          <Pressable onPress={() => navigation.navigate(returnRoute)} style={styles.headerIcon}>
+          <Pressable onPress={() => navigateBack(navigation, returnRoute)} style={styles.headerIcon}>
             <Ionicons color={colors.textPrimary} name="chevron-back" size={28} />
           </Pressable>
           <Text style={styles.title}>FOC Override Details</Text>

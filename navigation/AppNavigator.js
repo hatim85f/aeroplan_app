@@ -15,6 +15,7 @@ import { DEFAULT_WEBSITE_URL, loadAppMainDetails } from '../store/appMainDetails
 
 export default function AppNavigator() {
   const navigationRef = useRef(createNavigationContainerRef());
+  const pendingNotifRef = useRef(null);
   const [checkingSession, setCheckingSession] = useState(true);
   const [highlightedInvitationId, setHighlightedInvitationId] = useState(null);
   const [appMetadata, setAppMetadata] = useState({ websiteURL: DEFAULT_WEBSITE_URL });
@@ -39,37 +40,96 @@ export default function AppNavigator() {
     loadSavedUser();
   }, []);
 
+  // Build a navigation target from a notification's data payload.
+  const routeFromNotification = useCallback((response) => {
+    const data = response?.notification?.request?.content?.data || {};
+    if (!data.routeName) return null;
+    const payload = data.payload || {};
+    const { routeName, notificationId, category, payload: _p, ...rest } = data;
+    const params = routeName === 'TeamInvitations'
+      ? { invitationId: (payload.invitationId ?? data.invitationId) || null }
+      : { ...payload, ...rest };
+    return { routeName, params, notificationId: notificationId || data._id || data.id };
+  }, []);
+
+  // Navigate to the notification's screen. If the nav container isn't ready yet
+  // (e.g. cold start from a killed app), stash it and flush onReady.
+  const navigateToNotification = useCallback((target) => {
+    if (!target) return;
+    if (!navigationRef.current?.isReady()) {
+      pendingNotifRef.current = target;
+      return;
+    }
+    if (target.routeName === 'TeamInvitations') {
+      setHighlightedInvitationId(target.params?.invitationId || null);
+    }
+    try {
+      navigationRef.current.navigate(target.routeName, target.params || {});
+    } catch (error) {
+      // Unknown route — ignore rather than crash.
+    }
+  }, []);
+
+  // Foreground / background tap (app already running).
   useEffect(() => {
     const subscription = Notifications.addNotificationResponseReceivedListener(async (response) => {
-      const data = response.notification.request.content.data || {};
-      const payload = data.payload || data;
-      const notificationId = data.notificationId || data._id || data.id;
-
-      if (userDetails?.token && notificationId) {
-        await markNotificationOpened(userDetails.token, notificationId).catch(() => {});
+      const target = routeFromNotification(response);
+      if (target?.notificationId && userDetails?.token) {
+        await markNotificationOpened(userDetails.token, target.notificationId).catch(() => {});
       }
-
-      if (data.routeName === 'TeamInvitations') {
-        const invitationId = payload.invitationId || null;
-        setHighlightedInvitationId(invitationId);
-
-        if (navigationRef.current?.isReady()) {
-          navigationRef.current.navigate('TeamInvitations', { invitationId });
-        }
-      }
+      navigateToNotification(target);
     });
-
     return () => subscription.remove();
-  }, [userDetails?.token]);
+  }, [userDetails?.token, routeFromNotification, navigateToNotification]);
+
+  // Cold start: app was opened by tapping a push while it was killed.
+  useEffect(() => {
+    Notifications.getLastNotificationResponseAsync()
+      .then((response) => {
+        const target = routeFromNotification(response);
+        if (!target) return;
+        navigateToNotification(target);
+        if (target.notificationId && userDetails?.token) {
+          markNotificationOpened(userDetails.token, target.notificationId).catch(() => {});
+        }
+      })
+      .catch(() => {});
+  }, [userDetails?.token, routeFromNotification, navigateToNotification]);
 
   useEffect(() => {
     if (userDetails?.token) {
-      registerForPushNotifications(userDetails.token).catch(() => {});
+      let cancelled = false;
+      const timers = [];
+
+      const registerWithRetry = async (attempt = 1) => {
+        const result = await registerForPushNotifications(userDetails.token).catch((error) => {
+          console.warn('[push] registration attempt failed:', error?.message || error);
+          return null;
+        });
+
+        if (!result && !cancelled && attempt < 3) {
+          timers.push(setTimeout(() => registerWithRetry(attempt + 1), attempt * 5000));
+        }
+      };
+
+      registerWithRetry();
+
+      return () => {
+        cancelled = true;
+        timers.forEach(clearTimeout);
+      };
     }
+
+    return undefined;
   }, [userDetails?.token]);
 
   const handleAuthenticated = useCallback((nextUserDetails) => {
     setUserDetails(nextUserDetails);
+    if (nextUserDetails?.token) {
+      registerForPushNotifications(nextUserDetails.token).catch((error) => {
+        console.warn('[push] immediate auth registration failed:', error?.message || error);
+      });
+    }
   }, []);
 
   const handleSessionExpired = useCallback(async () => {
@@ -90,7 +150,17 @@ export default function AppNavigator() {
   }, [userDetails?.token]);
 
   return (
-    <NavigationContainer ref={navigationRef.current}>
+    <NavigationContainer
+      ref={navigationRef.current}
+      onReady={() => {
+        // Flush a deep-link captured before the navigator was ready (cold start).
+        if (pendingNotifRef.current) {
+          const target = pendingNotifRef.current;
+          pendingNotifRef.current = null;
+          navigateToNotification(target);
+        }
+      }}
+    >
       {userDetails ? (
         <MainDrawerNavigator
           highlightedInvitationId={highlightedInvitationId}

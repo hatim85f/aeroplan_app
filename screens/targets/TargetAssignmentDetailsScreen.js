@@ -9,13 +9,14 @@ import { globalWidth, scaleFont } from '../../constants/globalWidth';
 import { canManageStructure } from '../../constants/roles';
 import { deleteTargetAssignment, getTargetAssignmentById, getTargetMonthlyBreakdown, updateTargetAssignmentStatus } from '../../store/targets/targetApi';
 import { listTargetPhasing } from '../../store/targets/targetPhasingApi';
-import { asList, basisLabels, formatDate, formatMoney, formatNumber, getAssignment, getChannelName, getCurrency, getId, getLineName, getPhasingList, getProductName, getProductNickname, getRepName, getStatus, getTargetValueBasis, getTotalUnits, getTotalValue } from './targetUtils';
+import { asList, basisLabels, formatDate, formatMoney, formatNumber, getAssignment, getChannelName, getCurrency, getId, getLineName, getPhasingList, getProductName, getProductNickname, getStatus, getTargetValueBasis, getTotalUnits, getTotalValue } from './targetUtils';
 
 export default function TargetAssignmentDetailsScreen({ navigation, route, userDetails }) {
   const insets = useSafeAreaInsets();
   const token = userDetails?.token;
   const canManage = canManageStructure(userDetails?.user);
   const assignmentId = route?.params?.assignmentId || getId(route?.params?.assignment);
+  const initialYear = route?.params?.assignment?.year || new Date().getFullYear();
   const [assignment, setAssignment] = useState(route?.params?.assignment || {});
   const [phasings, setPhasings] = useState([]);
   const [phasingId, setPhasingId] = useState('');
@@ -28,7 +29,7 @@ export default function TargetAssignmentDetailsScreen({ navigation, route, userD
       setLoading(true);
       const [assignmentResult, phasingResult] = await Promise.all([
         getTargetAssignmentById(token, assignmentId),
-        listTargetPhasing(token, { status: 'active' }).catch(() => null),
+        listTargetPhasing(token, { year: initialYear }).catch(() => null),
       ]);
       const nextAssignment = getAssignment(assignmentResult);
       const nextPhasings = getPhasingList(phasingResult);
@@ -40,7 +41,7 @@ export default function TargetAssignmentDetailsScreen({ navigation, route, userD
     } finally {
       setLoading(false);
     }
-  }, [assignmentId, token]);
+  }, [assignmentId, initialYear, token]);
 
   useEffect(() => { loadDetails(); }, [loadDetails]);
 
@@ -97,7 +98,7 @@ export default function TargetAssignmentDetailsScreen({ navigation, route, userD
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.sectionTitle}>{getRepName(assignment)}</Text>
+          <Text style={styles.sectionTitle}>{getProductName(assignment)}</Text>
           <Info label="Product" value={`${getProductName(assignment)} (${getProductNickname(assignment)})`} />
           <Info label="Sales Channel" value={getChannelName(assignment)} />
           <Info label="Line" value={getLineName(assignment)} />

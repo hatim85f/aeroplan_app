@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../../constants/colors';
 import { globalWidth, scaleFont } from '../../constants/globalWidth';
 import { canManageStructure } from '../../constants/roles';
+import { navigateBack } from '../../navigation/navigationUtils';
 import {
   getAccount,
   selectAccountForVisit,
@@ -120,17 +121,7 @@ export default function AccountDetailScreen({ navigation, route, userDetails }) 
   const goBack = () => {
     const returnRoute = route?.params?.returnRoute;
 
-    if (returnRoute) {
-      navigation.navigate(returnRoute);
-      return;
-    }
-
-    if (navigation.canGoBack()) {
-      navigation.goBack();
-      return;
-    }
-
-    navigation.navigate('Accounts');
+    navigateBack(navigation, returnRoute || 'Accounts');
   };
 
   const handleVisitToggle = async () => {

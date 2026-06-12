@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppButton from '../../component/AppButton';
 import { colors } from '../../constants/colors';
 import { globalWidth, scaleFont } from '../../constants/globalWidth';
+import { navigateBack } from '../../navigation/navigationUtils';
 import { createTargetPhasing, updateTargetPhasing } from '../../store/targets/targetPhasingApi';
 import { buildEqualMonths, formatNumber, getId, months } from './targetUtils';
 
@@ -75,7 +76,7 @@ export default function TargetPhasingFormScreen({ navigation, route, userDetails
     <SafeAreaView style={[styles.root, { marginTop: Math.max(insets.top, 26) }]}>
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <Pressable onPress={() => navigation.navigate('TargetPhasing')} style={styles.headerIcon}><Ionicons color={colors.textPrimary} name="chevron-back" size={27} /></Pressable>
+          <Pressable onPress={() => navigateBack(navigation, 'TargetPhasing')} style={styles.headerIcon}><Ionicons color={colors.textPrimary} name="chevron-back" size={27} /></Pressable>
           <Text style={styles.title}>{editing ? 'Edit Target Phasing' : 'Add Target Phasing'}</Text>
           <View style={styles.headerIcon} />
         </View>

@@ -21,6 +21,7 @@ import { colors } from '../../constants/colors';
 import { globalWidth, scaleFont } from '../../constants/globalWidth';
 import { canManageStructure } from '../../constants/roles';
 import { getProfileInitials } from '../../constants/profile';
+import { navigateBack } from '../../navigation/navigationUtils';
 import {
   createAccount,
   createFocOverrides,
@@ -637,11 +638,11 @@ export default function AccountFormScreen({ navigation, route, userDetails }) {
     const returnRoute = route?.params?.returnRoute;
 
     if (returnRoute === 'AccountDetail' && existingAccount) {
-      navigation.navigate('AccountDetail', { account: existingAccount, returnRoute: 'Accounts' });
+      navigateBack(navigation, 'AccountDetail', { account: existingAccount, returnRoute: 'Accounts' });
       return;
     }
 
-    navigation.navigate(returnRoute || 'Accounts');
+    navigateBack(navigation, returnRoute || 'Accounts');
   };
 
   const handleFocDateChange = (event, selectedDate) => {

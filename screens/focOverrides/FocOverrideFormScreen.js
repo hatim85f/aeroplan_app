@@ -18,6 +18,7 @@ import FormInput from '../../component/FormInput';
 import { colors } from '../../constants/colors';
 import { globalWidth, scaleFont } from '../../constants/globalWidth';
 import { canManageStructure } from '../../constants/roles';
+import { navigateBack } from '../../navigation/navigationUtils';
 import { getAccounts } from '../../store/accounts/accountActions';
 import { createFocOverride, updateFocOverride } from '../../store/focOverrides/focOverrideActions';
 import { listProducts } from '../../store/products/productActions';
@@ -235,7 +236,7 @@ export default function FocOverrideFormScreen({ navigation, route, userDetails }
     <SafeAreaView style={[styles.root, { marginTop: Math.max(insets.top, 26) }]}>
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <Pressable onPress={() => navigation.navigate('FocOverrides')} style={styles.backButton}>
+          <Pressable onPress={() => navigateBack(navigation, 'FocOverrides')} style={styles.backButton}>
             <Ionicons color={colors.textPrimary} name="chevron-back" size={27} />
           </Pressable>
           <View style={styles.headerCopy}>

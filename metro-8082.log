@@ -1,0 +1,20 @@
+
+> aeroplan@1.0.0 start
+> expo start --port 8082
+
+Starting project at D:\Plans\aeroplan
+Metro is running in CI mode, reloads are disabled. Remove CI=true to enable watch mode.
+Starting Metro Bundler
+Waiting on http://localhost:8082
+Logs for your project will appear below.
+Web .\index.js ░░░░░░░░░░░░░░░░  0.0% (0/1)
+Web .\index.js ▓░░░░░░░░░░░░░░░ 11.1% ( 61/193)
+Web .\index.js ▓▓▓▓░░░░░░░░░░░░ 30.5% (184/333)
+Web .\index.js ▓▓▓▓▓▓▓░░░░░░░░░ 44.4% (315/481)
+Web .\index.js ▓▓▓▓▓▓▓▓░░░░░░░░ 51.6% (441/625)
+Web .\index.js ▓▓▓▓▓▓▓▓▓▓░░░░░░ 66.3% (635/780)
+Web .\index.js ▓▓▓▓▓▓▓▓▓▓▓░░░░░ 69.0% (717/872)
+Web .\index.js ▓▓▓▓▓▓▓▓▓▓▓▓▓░░░ 83.3% (878/962)
+Web .\index.js ▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░ 91.7% (1046/1095)
+Web .\index.js ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓░ 96.7% (1233/1277)
+Web Bundled 33372ms index.js (1313 modules)

@@ -18,6 +18,7 @@ import FormInput from '../../component/FormInput';
 import { colors } from '../../constants/colors';
 import { globalWidth, scaleFont } from '../../constants/globalWidth';
 import { canManageStructure } from '../../constants/roles';
+import { navigateBack } from '../../navigation/navigationUtils';
 import { getAccounts } from '../../store/accounts/accountActions';
 import {
   createSalesTeamMember,
@@ -169,7 +170,7 @@ export default function SalesTeamFormScreen({ navigation, route, userDetails }) 
     <SafeAreaView style={[styles.root, { marginTop: Math.max(insets.top, 26) }]}>
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <Pressable onPress={() => navigation.navigate(isEditing ? 'SalesTeamDetails' : 'SalesTeam', { memberId })} style={styles.backButton}>
+          <Pressable onPress={() => navigateBack(navigation, isEditing ? 'SalesTeamDetails' : 'SalesTeam', { memberId })} style={styles.backButton}>
             <Ionicons color={colors.textPrimary} name="chevron-back" size={27} />
           </Pressable>
           <Text style={styles.title}>{isEditing ? 'Edit Salesperson' : 'Add Salesperson'}</Text>

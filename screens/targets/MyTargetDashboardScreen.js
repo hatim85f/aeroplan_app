@@ -5,65 +5,88 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors } from '../../constants/colors';
 import { globalWidth, scaleFont } from '../../constants/globalWidth';
-import { listTargetAssignments, getTargetMonthlyBreakdown } from '../../store/targets/targetApi';
+import { listTargetAssignments } from '../../store/targets/targetApi';
 import { listTargetPhasing } from '../../store/targets/targetPhasingApi';
-import { TargetCard } from './TargetAssignmentsListScreen';
-import { asList, formatMoney, formatNumber, getAssignmentList, getId, getPhasingList, getStatus } from './targetUtils';
+import { formatNumber, getAssignmentList, getId, getPhasingList, getStatus } from './targetUtils';
+import TargetItemCard from './TargetItemCard';
+import {
+  applyMonthToGroups,
+  buildItemGroups,
+  formatGroupedMoney,
+  getDefaultPhasing,
+  getPhasingMonth,
+  summarizeGroups,
+} from './targetDashboardUtils';
+
+const statusFilters = ['all', 'active', 'inactive'];
 
 export default function MyTargetDashboardScreen({ navigation, userDetails }) {
   const insets = useSafeAreaInsets();
   const token = userDetails?.token;
   const user = userDetails?.user || {};
+  const currentYear = new Date().getFullYear();
+  const currentMonth = new Date().getMonth() + 1;
   const [targets, setTargets] = useState([]);
   const [phasings, setPhasings] = useState([]);
-  const [breakdown, setBreakdown] = useState(null);
-  const [showHistory, setShowHistory] = useState(false);
-  const [selectedTargetId, setSelectedTargetId] = useState('');
   const [selectedPhasingId, setSelectedPhasingId] = useState('');
+  const [selectedChannels, setSelectedChannels] = useState([]);
+  const [statusFilter, setStatusFilter] = useState('all');
   const [loading, setLoading] = useState(false);
 
   const loadTargets = useCallback(async () => {
     if (!token) return;
     try {
       setLoading(true);
-      const params = { userId: user._id || user.id || user.userId };
+      const params = { page: 1, limit: 500, year: currentYear, userId: user._id || user.id || user.userId };
       const [targetsResult, phasingResult] = await Promise.all([
         listTargetAssignments(token, params),
-        listTargetPhasing(token, { status: 'active' }).catch(() => null),
+        listTargetPhasing(token, { year: currentYear }).catch(() => null),
       ]);
       const nextTargets = getAssignmentList(targetsResult);
       const nextPhasings = getPhasingList(phasingResult);
+      const defaultPhasing = getDefaultPhasing(nextPhasings);
+
       setTargets(nextTargets);
       setPhasings(nextPhasings);
-      setSelectedTargetId((current) => current || getId(nextTargets[0]));
-      setSelectedPhasingId((current) => current || getId(nextPhasings.find((item) => item.isDefault) || nextPhasings[0]));
+      setSelectedPhasingId((current) => current || getId(defaultPhasing));
     } catch (error) {
       Alert.alert('My targets failed', error.message);
     } finally {
       setLoading(false);
     }
-  }, [token, user._id, user.id, user.userId]);
+  }, [currentYear, token, user._id, user.id, user.userId]);
 
   useEffect(() => { loadTargets(); }, [loadTargets]);
 
-  const activeTargets = useMemo(() => targets.filter((item) => getStatus(item) === 'active'), [targets]);
-  const upcomingTargets = useMemo(() => targets.filter((item) => getStatus(item) === 'upcoming'), [targets]);
-  const historyTargets = useMemo(() => targets.filter((item) => ['expired', 'inactive'].includes(getStatus(item))), [targets]);
+  const salesChannels = useMemo(() => Array.from(new Set(targets.map((item) => item.channelName || item.salesChannelName || item.channel?.channelName || item.salesChannel?.channelName).filter(Boolean))).sort((left, right) => left.localeCompare(right, undefined, { sensitivity: 'base' })), [targets]);
+  const statusTargets = useMemo(
+    () => statusFilter === 'all' ? targets : targets.filter((item) => getStatus(item) === statusFilter),
+    [statusFilter, targets],
+  );
+  const filteredGroups = useMemo(() => buildItemGroups(statusTargets, selectedChannels), [selectedChannels, statusTargets]);
+  const summary = useMemo(() => summarizeGroups(filteredGroups), [filteredGroups]);
+  const monthConfig = useMemo(() => getPhasingMonth(phasings, selectedPhasingId, currentMonth), [currentMonth, phasings, selectedPhasingId]);
+  const monthGroups = useMemo(() => applyMonthToGroups(filteredGroups, monthConfig), [filteredGroups, monthConfig]);
+  const monthSummary = useMemo(() => summarizeMonthGroups(monthGroups), [monthGroups]);
 
-  const loadBreakdown = useCallback(async () => {
-    if (!token || !selectedTargetId) return;
-    try {
-      const result = await getTargetMonthlyBreakdown(token, selectedTargetId, selectedPhasingId);
-      setBreakdown(result?.data || result || null);
-    } catch (error) {
-      Alert.alert('Monthly breakdown failed', error.message);
-    }
-  }, [selectedPhasingId, selectedTargetId, token]);
+  const toggleChannel = (channelName) => {
+    setSelectedChannels((current) => (
+      current.includes(channelName)
+        ? current.filter((item) => item !== channelName)
+        : [...current, channelName]
+    ));
+  };
 
-  useEffect(() => { loadBreakdown(); }, [loadBreakdown]);
-
-  const currentMonth = new Date().getMonth() + 1;
-  const thisMonth = asList(breakdown?.months || breakdown, ['months']).find((item) => Number(item.month) === currentMonth);
+  const openMonthTarget = () => {
+    navigation.navigate('MonthTarget', {
+      monthNumber: currentMonth,
+      phasings,
+      selectedPhasingId,
+      selectedChannels,
+      selectedStatus: statusFilter,
+      targets,
+    });
+  };
 
   return (
     <SafeAreaView style={[styles.root, { marginTop: Math.max(insets.top, 26) }]}>
@@ -75,35 +98,82 @@ export default function MyTargetDashboardScreen({ navigation, userDetails }) {
         </View>
 
         <View style={styles.card}>
-          <Text style={styles.sectionTitle}>This Month Target</Text>
-          <Text style={styles.metaText}>{thisMonth?.monthName || 'Current month'}</Text>
-          <View style={styles.metricRow}>
-            <Metric label="Target Units" value={formatNumber(thisMonth?.targetUnits)} />
-            <Metric label="Target Value" value={formatMoney(thisMonth?.targetValue, breakdown?.currency || 'USD')} />
-            <Metric label="Phasing" value={`${formatNumber(thisMonth?.percentage)}%`} />
+          <Text style={styles.sectionTitle}>Target Overview</Text>
+          <Text style={styles.metaText}>{selectedChannels.length ? selectedChannels.join(', ') : 'All sales channels'}</Text>
+          <View style={styles.metricGrid}>
+            <Metric label="Items" value={formatNumber(summary.items)} />
+            <Metric label="Sales Channels" value={formatNumber(summary.channels)} />
+            <Metric label="Total Units" value={formatNumber(summary.units)} />
+            <Metric label="Total Value" value={formatGroupedMoney(summary.valuesByCurrency)} />
           </View>
+        </View>
+
+        <Pressable onPress={openMonthTarget} style={styles.monthCard}>
+          <View style={styles.monthCopy}>
+            <Text style={styles.sectionTitle}>{monthConfig.monthName} Target</Text>
+            <Text style={styles.metaText}>{formatNumber(monthConfig.percentage)}% from {monthConfig.phasingName}</Text>
+          </View>
+          <View style={styles.monthStats}>
+            <Text style={styles.monthStat}>Units: {formatNumber(monthSummary.units)}</Text>
+            <Text style={styles.monthStat}>Value: {formatGroupedMoney(monthSummary.valuesByCurrency)}</Text>
+          </View>
+          <Ionicons color={colors.textMuted} name="chevron-forward" size={20} />
+        </Pressable>
+
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Filters</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.choiceRow}>
-            {phasings.map((item) => (
-              <Pressable key={getId(item)} onPress={() => setSelectedPhasingId(getId(item))} style={[styles.choice, selectedPhasingId === getId(item) && styles.choiceActive]}>
-                <Text style={[styles.choiceText, selectedPhasingId === getId(item) && styles.choiceTextActive]}>{item.name || item.year}</Text>
-              </Pressable>
-            ))}
+            {statusFilters.map((status) => {
+              const selected = statusFilter === status;
+              return (
+                <Pressable key={status} onPress={() => setStatusFilter(status)} style={[styles.choice, selected && styles.choiceActive]}>
+                  <Text style={[styles.choiceText, selected && styles.choiceTextActive]}>{status === 'all' ? 'All Statuses' : status}</Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.choiceRow}>
+            <Pressable onPress={() => setSelectedChannels([])} style={[styles.choice, !selectedChannels.length && styles.choiceActive]}>
+              <Text style={[styles.choiceText, !selectedChannels.length && styles.choiceTextActive]}>All Channels</Text>
+            </Pressable>
+            {salesChannels.map((channelName) => {
+              const selected = selectedChannels.includes(channelName);
+              return (
+                <Pressable key={channelName} onPress={() => toggleChannel(channelName)} style={[styles.choice, selected && styles.choiceActive]}>
+                  <Text style={[styles.choiceText, selected && styles.choiceTextActive]}>{channelName}</Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+          <Text style={styles.metaText}>Changing the filter updates the overview, {monthConfig.monthName} target, and item cards.</Text>
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Target Phasing</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.choiceRow}>
+            {phasings.map((item) => {
+              const selected = selectedPhasingId === getId(item);
+              return (
+                <Pressable key={getId(item)} onPress={() => setSelectedPhasingId(getId(item))} style={[styles.choice, selected && styles.choiceActive]}>
+                  <Text style={[styles.choiceText, selected && styles.choiceTextActive]}>{item.name || item.year}</Text>
+                </Pressable>
+              );
+            })}
           </ScrollView>
         </View>
 
-        <Text style={styles.sectionTitle}>Active Targets</Text>
-        {activeTargets.map((target) => <TargetCard readonly key={getId(target)} onView={() => { setSelectedTargetId(getId(target)); navigation.navigate('TargetAssignmentDetails', { assignment: target, assignmentId: getId(target) }); }} target={target} />)}
-        {!activeTargets.length ? <Text style={styles.emptyText}>No active targets.</Text> : null}
-
-        <Text style={styles.sectionTitle}>Upcoming Targets</Text>
-        {upcomingTargets.map((target) => <TargetCard readonly key={getId(target)} onView={() => navigation.navigate('TargetAssignmentDetails', { assignment: target, assignmentId: getId(target) })} target={target} />)}
-        {!upcomingTargets.length ? <Text style={styles.emptyText}>No upcoming targets.</Text> : null}
-
-        <Pressable onPress={() => setShowHistory((current) => !current)} style={styles.historyToggle}>
-          <Text style={styles.sectionTitle}>History / Expired</Text>
-          <Ionicons color={colors.textPrimary} name={showHistory ? 'chevron-up' : 'chevron-down'} size={20} />
-        </Pressable>
-        {showHistory ? historyTargets.map((target) => <TargetCard readonly key={getId(target)} onView={() => navigation.navigate('TargetAssignmentDetails', { assignment: target, assignmentId: getId(target) })} target={target} />) : null}
+        <Text style={styles.sectionTitle}>Target Cards</Text>
+        {filteredGroups.map((group) => (
+          <TargetItemCard
+            group={group}
+            key={group.id}
+            onPress={() => navigation.navigate('TargetAssignmentDetails', {
+              assignment: group.channelRows[0]?.targets?.[0],
+              assignmentId: getId(group.channelRows[0]?.targets?.[0]),
+            })}
+          />
+        ))}
+        {!filteredGroups.length ? <Text style={styles.emptyText}>No targets found for this filter.</Text> : null}
       </ScrollView>
     </SafeAreaView>
   );
@@ -111,6 +181,21 @@ export default function MyTargetDashboardScreen({ navigation, userDetails }) {
 
 function Metric({ label, value }) {
   return <View style={styles.metric}><Text style={styles.metricLabel}>{label}</Text><Text style={styles.metricValue}>{value}</Text></View>;
+}
+
+function summarizeMonthGroups(groups = []) {
+  return groups.reduce(
+    (summary, group) => {
+      summary.items += 1;
+      summary.channels += group.channelRows.length;
+      summary.units += group.monthUnits || 0;
+      Object.entries(group.monthValuesByCurrency || {}).forEach(([currency, value]) => {
+        summary.valuesByCurrency[currency] = (summary.valuesByCurrency[currency] || 0) + value;
+      });
+      return summary;
+    },
+    { channels: 0, items: 0, units: 0, valuesByCurrency: {} },
+  );
 }
 
 const styles = StyleSheet.create({
@@ -122,15 +207,18 @@ const styles = StyleSheet.create({
   card: { backgroundColor: colors.white, borderColor: colors.border, borderRadius: 8, borderWidth: 1, gap: 12, padding: 14 },
   sectionTitle: { color: colors.textPrimary, fontSize: scaleFont(16), fontWeight: '900' },
   metaText: { color: colors.textSecondary, fontSize: scaleFont(12), fontWeight: '800' },
-  metricRow: { flexDirection: 'row', gap: 8 },
-  metric: { flex: 1, gap: 4 },
+  metricGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  metric: { backgroundColor: colors.surfaceSoft, borderRadius: 8, flexBasis: '48%', flexGrow: 1, gap: 4, padding: 10 },
   metricLabel: { color: colors.textSecondary, fontSize: scaleFont(11), fontWeight: '800' },
   metricValue: { color: colors.textPrimary, fontSize: scaleFont(14), fontWeight: '900' },
+  monthCard: { alignItems: 'center', backgroundColor: colors.white, borderColor: colors.border, borderRadius: 8, borderWidth: 1, flexDirection: 'row', gap: 10, padding: 14 },
+  monthCopy: { flex: 1, gap: 3 },
+  monthStats: { alignItems: 'flex-end', gap: 3 },
+  monthStat: { color: colors.textPrimary, fontSize: scaleFont(11), fontWeight: '900', textAlign: 'right' },
   choiceRow: { gap: 8 },
   choice: { borderColor: colors.border, borderRadius: 18, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 7 },
   choiceActive: { backgroundColor: colors.primary, borderColor: colors.primary },
   choiceText: { color: colors.textPrimary, fontSize: scaleFont(12), fontWeight: '800' },
   choiceTextActive: { color: colors.white },
-  historyToggle: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
   emptyText: { color: colors.textSecondary, fontSize: scaleFont(13), textAlign: 'center' },
 });

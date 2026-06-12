@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import DateTimePicker from '@react-native-community/datetimepicker';
 import { Alert, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,24 +6,39 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppButton from '../../component/AppButton';
 import { colors } from '../../constants/colors';
 import { globalWidth, scaleFont } from '../../constants/globalWidth';
+import { navigateBack } from '../../navigation/navigationUtils';
 import { listProducts } from '../../store/products/productActions';
-import { listSalesTeamMembers } from '../../store/salesTeam/salesTeamActions';
 import { createTargetAssignment, updateTargetAssignment } from '../../store/targets/targetApi';
-import { asProductList, getPricingChannelId, getPricingChannelName, getProductChannelPricing, getProductId as getRawProductId, getProductName, getProductNickname } from '../products/productUtils';
-import { getAssignment, getChannelId, getId, getProductId, getRepId, parseDate, datePayload } from './targetUtils';
+import { asProductList, getPricingChannelId, getPricingChannelName, getProductChannelPricing, getProductId as getRawProductId, getProductName, getProductNickname, getTargetValueBasisLabel } from '../products/productUtils';
+import { getAssignment, getChannelId, getId, getProductId, formatMoney } from './targetUtils';
 
 const emptyForm = {
-  userId: '',
   productId: '',
-  channelId: '',
   year: String(new Date().getFullYear()),
-  startDate: datePayload(),
-  endDate: datePayload(),
-  totalTargetUnits: '',
-  totalTargetValue: '',
-  notes: '',
-  status: 'active',
+  channels: {},
 };
+
+const getTargetUnitPrice = (pricing = {}) => {
+  const basis = pricing.targetValueBasis || 'cifUsd';
+  const price = Number(pricing[basis] || 0);
+  return Number.isFinite(price) ? price : 0;
+};
+
+const buildChannelRows = (pricingRows = [], channelTargets = {}) =>
+  pricingRows.map((pricing) => {
+    const channelId = getPricingChannelId(pricing);
+    const units = Number(channelTargets[channelId] || 0);
+    const unitPrice = getTargetUnitPrice(pricing);
+    return {
+      channelId,
+      channelName: getPricingChannelName(pricing),
+      targetValueBasis: pricing.targetValueBasis || 'cifUsd',
+      targetCurrency: pricing.targetCurrency || (pricing.targetValueBasis === 'cifUsd' ? 'USD' : 'AED'),
+      unitPrice,
+      totalTargetUnits: Number.isFinite(units) ? units : 0,
+      totalTargetValue: (Number.isFinite(units) ? units : 0) * unitPrice,
+    };
+  });
 
 export default function TargetAssignmentFormScreen({ navigation, route, userDetails }) {
   const insets = useSafeAreaInsets();
@@ -33,18 +47,13 @@ export default function TargetAssignmentFormScreen({ navigation, route, userDeta
   const editingId = route?.params?.duplicateFrom ? '' : getId(source);
   const [form, setForm] = useState(emptyForm);
   const [products, setProducts] = useState([]);
-  const [reps, setReps] = useState([]);
-  const [activePicker, setActivePicker] = useState('');
+  const [productPickerOpen, setProductPickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const loadOptions = useCallback(async () => {
     if (!token) return;
-    const [productsResult, repsResult] = await Promise.all([
-      listProducts(token, { page: 1, limit: 500, status: 'active' }).catch(() => null),
-      listSalesTeamMembers(token, { page: 1, limit: 500, status: 'active' }).catch(() => null),
-    ]);
+    const productsResult = await listProducts(token, { page: 1, limit: 500, status: 'active' }).catch(() => null);
     setProducts(asProductList(productsResult));
-    setReps(extractOptionsList(repsResult));
   }, [token]);
 
   useEffect(() => { loadOptions(); }, [loadOptions]);
@@ -52,50 +61,51 @@ export default function TargetAssignmentFormScreen({ navigation, route, userDeta
   useEffect(() => {
     if (!Object.keys(source).length) return;
     const target = getAssignment(source);
+    const channelId = getChannelId(target);
     setForm({
-      userId: getRepId(target),
       productId: getProductId(target),
-      channelId: getChannelId(target),
       year: String(target.year || new Date().getFullYear()),
-      startDate: String(target.startDate || '').slice(0, 10) || datePayload(),
-      endDate: String(target.endDate || '').slice(0, 10) || datePayload(),
-      totalTargetUnits: String(target.totalTargetUnits ?? ''),
-      totalTargetValue: String(target.totalTargetValue ?? ''),
-      notes: target.notes || '',
-      status: target.status || 'active',
+      channels: channelId ? { [channelId]: String(target.totalTargetUnits ?? '') } : {},
     });
   }, [source]);
 
   const selectedProduct = products.find((product) => getRawProductId(product) === form.productId);
   const availablePricing = useMemo(() => getProductChannelPricing(selectedProduct), [selectedProduct]);
-  const selectedPricing = availablePricing.find((pricing) => getPricingChannelId(pricing) === form.channelId);
+  const channelRows = useMemo(() => buildChannelRows(availablePricing, form.channels), [availablePricing, form.channels]);
+  const totalsByCurrency = useMemo(() => channelRows.reduce((totals, row) => ({
+    ...totals,
+    [row.targetCurrency]: (totals[row.targetCurrency] || 0) + row.totalTargetValue,
+  }), {}), [channelRows]);
 
   const updateField = (field) => (value) => {
     setForm((current) => ({
       ...current,
       [field]: value,
-      ...(field === 'productId' ? { channelId: '' } : {}),
+      ...(field === 'productId' ? { channels: {} } : {}),
     }));
   };
 
-  const handleDateChange = (event, selectedDate) => {
-    const field = activePicker;
-    setActivePicker('');
-    if (!field || event.type === 'dismissed' || !selectedDate) return;
-    updateField(field)(datePayload(selectedDate));
+  const updateChannelUnits = (channelId) => (value) => {
+    setForm((current) => ({
+      ...current,
+      channels: {
+        ...current.channels,
+        [channelId]: value.replace(/[^0-9.]/g, ''),
+      },
+    }));
   };
 
   const validate = () => {
-    if (!form.userId || !form.productId || !form.channelId || !form.year || !form.startDate || !form.endDate) {
-      Alert.alert('Missing details', 'Rep, product, channel, year, start date, and end date are required.');
+    if (!form.productId || !form.year) {
+      Alert.alert('Missing details', 'Product and year are required.');
       return false;
     }
-    if (new Date(form.endDate) <= new Date(form.startDate)) {
-      Alert.alert('Invalid dates', 'End date must be after start date.');
+    if (!Number.isInteger(Number(form.year))) {
+      Alert.alert('Invalid year', 'Enter a valid target year.');
       return false;
     }
-    if (!form.totalTargetUnits && !form.totalTargetValue) {
-      Alert.alert('Missing target', 'Enter total target units or total target value.');
+    if (!channelRows.some((row) => row.totalTargetUnits > 0)) {
+      Alert.alert('Missing target', 'Enter target units for at least one sales channel.');
       return false;
     }
     return true;
@@ -104,16 +114,14 @@ export default function TargetAssignmentFormScreen({ navigation, route, userDeta
   const save = async () => {
     if (!validate()) return;
     const payload = {
-      userId: form.userId,
       productId: form.productId,
-      channelId: form.channelId,
       year: Number(form.year),
-      startDate: form.startDate,
-      endDate: form.endDate,
-      totalTargetUnits: Number(form.totalTargetUnits || 0),
-      totalTargetValue: Number(form.totalTargetValue || 0),
-      notes: form.notes.trim(),
-      status: form.status,
+      channelTargets: channelRows
+        .filter((row) => row.totalTargetUnits > 0)
+        .map((row) => ({
+          channelId: row.channelId,
+          units: row.totalTargetUnits,
+        })),
     };
     try {
       setSaving(true);
@@ -132,43 +140,54 @@ export default function TargetAssignmentFormScreen({ navigation, route, userDeta
     <SafeAreaView style={[styles.root, { marginTop: Math.max(insets.top, 26) }]}>
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <Pressable onPress={() => navigation.navigate('TargetAssignments')} style={styles.headerIcon}><Ionicons color={colors.textPrimary} name="chevron-back" size={27} /></Pressable>
+          <Pressable onPress={() => navigateBack(navigation, 'TargetAssignments')} style={styles.headerIcon}><Ionicons color={colors.textPrimary} name="chevron-back" size={27} /></Pressable>
           <Text style={styles.title}>{editingId ? 'Edit Target Assignment' : 'Add Target Assignment'}</Text>
           <View style={styles.headerIcon} />
         </View>
 
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>Assignment Details</Text>
-          <Selector label="Medical Rep" onSelect={updateField('userId')} options={reps.map((rep) => ({ label: rep.fullName || rep.name || rep.userName || rep.appId, value: rep._id || rep.id || rep.userId }))} value={form.userId} />
-          <Selector label="Product" onSelect={updateField('productId')} options={products.map((product) => ({ label: `${getProductName(product)} (${getProductNickname(product)})`, value: getRawProductId(product) }))} value={form.productId} />
-          <Selector label="Sales Channel" onSelect={updateField('channelId')} options={availablePricing.map((pricing) => ({ label: getPricingChannelName(pricing), value: getPricingChannelId(pricing) }))} value={form.channelId} />
-          {selectedPricing ? (
-            <View style={styles.readOnlyBox}>
-              <Text style={styles.metaText}>Target Value Basis: {selectedPricing.targetValueBasis || 'cifUsd'}</Text>
-              <Text style={styles.metaText}>Target Currency: {selectedPricing.targetCurrency || 'USD'}</Text>
+          <ProductDropdown
+            onOpen={() => setProductPickerOpen((current) => !current)}
+            onSelect={(productId) => {
+              updateField('productId')(productId);
+              setProductPickerOpen(false);
+            }}
+            open={productPickerOpen}
+            products={products}
+            value={form.productId}
+          />
+          <Input label="Year" onChangeText={updateField('year')} value={form.year} />
+          {selectedProduct ? (
+            <View style={styles.channelSection}>
+              <Text style={styles.sectionTitle}>Targets by Sales Channel</Text>
+              {channelRows.map((row) => (
+                <View key={row.channelId} style={styles.channelCard}>
+                  <View style={styles.channelHeader}>
+                    <View style={styles.channelCopy}>
+                      <Text style={styles.channelName}>{row.channelName}</Text>
+                      <Text style={styles.metaText}>{getTargetValueBasisLabel(row.targetValueBasis)} - {formatMoney(row.unitPrice, row.targetCurrency)} per unit</Text>
+                    </View>
+                    <Text style={styles.channelValue}>{formatMoney(row.totalTargetValue, row.targetCurrency)}</Text>
+                  </View>
+                  <Input label="Target Units" onChangeText={updateChannelUnits(row.channelId)} value={form.channels[row.channelId] || ''} />
+                </View>
+              ))}
+              {!channelRows.length ? <Text style={styles.emptyText}>No sales channels are stored with this product.</Text> : null}
+              <View style={styles.totalBox}>
+                <Text style={styles.totalLabel}>Total Target Value</Text>
+                {Object.entries(totalsByCurrency).length ? Object.entries(totalsByCurrency).map(([currency, value]) => (
+                  <Text key={currency} style={styles.totalValue}>{formatMoney(value, currency)}</Text>
+                )) : <Text style={styles.totalValue}>0</Text>}
+              </View>
             </View>
           ) : null}
-          <Input label="Year" onChangeText={updateField('year')} value={form.year} />
-          <View style={styles.twoColumn}>
-            <DateField label="Start Date" onPress={() => setActivePicker('startDate')} value={form.startDate} />
-            <DateField label="End Date" onPress={() => setActivePicker('endDate')} value={form.endDate} />
-          </View>
-          <View style={styles.twoColumn}>
-            <Input label="Total Target Units" onChangeText={updateField('totalTargetUnits')} value={form.totalTargetUnits} />
-            <Input label="Total Target Value" onChangeText={updateField('totalTargetValue')} value={form.totalTargetValue} />
-          </View>
-          <Selector label="Status" onSelect={updateField('status')} options={['active', 'upcoming', 'inactive'].map((status) => ({ label: status, value: status }))} value={form.status} />
-          <View style={styles.inputGroup}>
-            <Text style={styles.label}>Notes</Text>
-            <TextInput multiline onChangeText={updateField('notes')} placeholder="Target notes" placeholderTextColor={colors.textMuted} style={styles.textArea} value={form.notes} />
-          </View>
         </View>
 
         <View style={styles.actions}>
           <AppButton onPress={() => navigation.navigate('TargetAssignments')} title="Cancel" variant="outline" style={styles.actionButton} />
-          <AppButton disabled={saving} onPress={save} title={saving ? 'Saving...' : 'Save Target Assignment'} style={styles.actionButton} />
+          <AppButton disabled={saving} onPress={save} title={saving ? 'Saving...' : 'Save'} style={styles.actionButton} />
         </View>
-        {activePicker ? <DateTimePicker mode="date" onChange={handleDateChange} value={parseDate(form[activePicker])} /> : null}
       </ScrollView>
     </SafeAreaView>
   );
@@ -178,35 +197,37 @@ function Input({ label, onChangeText, value }) {
   return <View style={styles.inputGroup}><Text style={styles.label}>{label}</Text><TextInput keyboardType={label.includes('Target') || label === 'Year' ? 'numeric' : 'default'} onChangeText={onChangeText} placeholder={label} placeholderTextColor={colors.textMuted} style={styles.input} value={value} /></View>;
 }
 
-function DateField({ label, onPress, value }) {
-  return <View style={styles.inputGroup}><Text style={styles.label}>{label}</Text><Pressable onPress={onPress} style={styles.dateInput}><Text style={styles.dateText}>{value}</Text><Ionicons color={colors.textSecondary} name="calendar-outline" size={17} /></Pressable></View>;
-}
+function ProductDropdown({ onOpen, onSelect, open, products, value }) {
+  const selectedProduct = products.find((product) => getRawProductId(product) === value);
 
-function Selector({ label, onSelect, options, value }) {
   return (
     <View style={styles.inputGroup}>
-      <Text style={styles.label}>{label}</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.optionRow}>
-        {options.map((option) => (
-          <Pressable key={option.value} onPress={() => onSelect(option.value)} style={[styles.optionChip, value === option.value && styles.optionChipActive]}>
-            <Text style={[styles.optionText, value === option.value && styles.optionTextActive]}>{option.label}</Text>
-          </Pressable>
-        ))}
-      </ScrollView>
+      <Text style={styles.label}>Product</Text>
+      <Pressable onPress={onOpen} style={styles.dropdownButton}>
+        <View style={styles.dropdownCopy}>
+          <Text numberOfLines={1} style={selectedProduct ? styles.dropdownTitle : styles.dropdownPlaceholder}>
+            {selectedProduct ? getProductName(selectedProduct) : 'Select product'}
+          </Text>
+          {selectedProduct ? <Text numberOfLines={1} style={styles.metaText}>{getProductNickname(selectedProduct)}</Text> : null}
+        </View>
+        <Ionicons color={colors.textPrimary} name={open ? 'chevron-up' : 'chevron-down'} size={18} />
+      </Pressable>
+      {open ? (
+        <ScrollView nestedScrollEnabled style={styles.dropdownList}>
+          {products.map((product) => {
+            const productId = getRawProductId(product);
+            return (
+              <Pressable key={productId} onPress={() => onSelect(productId)} style={[styles.dropdownItem, value === productId && styles.dropdownItemActive]}>
+                <Text style={styles.dropdownItemTitle}>{getProductName(product)}</Text>
+                <Text style={styles.metaText}>{getProductNickname(product)}</Text>
+              </Pressable>
+            );
+          })}
+          {!products.length ? <Text style={styles.emptyText}>No products found.</Text> : null}
+        </ScrollView>
+      ) : null}
     </View>
   );
-}
-
-function extractOptionsList(result) {
-  if (Array.isArray(result)) return result;
-  if (Array.isArray(result?.data)) return result.data;
-  if (Array.isArray(result?.salesTeam)) return result.salesTeam;
-  if (Array.isArray(result?.members)) return result.members;
-  if (Array.isArray(result?.users)) return result.users;
-  if (Array.isArray(result?.data?.salesTeam)) return result.data.salesTeam;
-  if (Array.isArray(result?.data?.members)) return result.data.members;
-  if (Array.isArray(result?.data?.users)) return result.data.users;
-  return [];
 }
 
 const styles = StyleSheet.create({
@@ -220,17 +241,25 @@ const styles = StyleSheet.create({
   inputGroup: { flex: 1, gap: 6 },
   label: { color: colors.textPrimary, fontSize: scaleFont(12), fontWeight: '800' },
   input: { backgroundColor: colors.inputBackground, borderColor: colors.border, borderRadius: 8, borderWidth: 1, color: colors.textPrimary, minHeight: 44, paddingHorizontal: 12 },
-  textArea: { backgroundColor: colors.inputBackground, borderColor: colors.border, borderRadius: 8, borderWidth: 1, color: colors.textPrimary, minHeight: 80, padding: 12, textAlignVertical: 'top' },
-  twoColumn: { flexDirection: 'row', gap: 8 },
-  dateInput: { alignItems: 'center', backgroundColor: colors.inputBackground, borderColor: colors.border, borderRadius: 8, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-between', minHeight: 44, paddingHorizontal: 12 },
-  dateText: { color: colors.textPrimary, fontSize: scaleFont(12), fontWeight: '800' },
-  optionRow: { gap: 8 },
-  optionChip: { backgroundColor: colors.surfaceSoft, borderColor: colors.border, borderRadius: 18, borderWidth: 1, paddingHorizontal: 12, paddingVertical: 8 },
-  optionChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  optionText: { color: colors.textPrimary, fontSize: scaleFont(12), fontWeight: '800' },
-  optionTextActive: { color: colors.white },
-  readOnlyBox: { backgroundColor: colors.surfaceSoft, borderRadius: 8, gap: 4, padding: 10 },
   metaText: { color: colors.textSecondary, fontSize: scaleFont(12), fontWeight: '800' },
+  dropdownButton: { alignItems: 'center', backgroundColor: colors.inputBackground, borderColor: colors.border, borderRadius: 8, borderWidth: 1, flexDirection: 'row', minHeight: 46, paddingHorizontal: 12 },
+  dropdownCopy: { flex: 1, gap: 2 },
+  dropdownTitle: { color: colors.textPrimary, fontSize: scaleFont(13), fontWeight: '900' },
+  dropdownPlaceholder: { color: colors.textMuted, fontSize: scaleFont(13), fontWeight: '800' },
+  dropdownList: { backgroundColor: colors.white, borderColor: colors.border, borderRadius: 8, borderWidth: 1, maxHeight: 260 },
+  dropdownItem: { borderBottomColor: colors.border, borderBottomWidth: 1, gap: 3, padding: 12 },
+  dropdownItemActive: { backgroundColor: colors.primaryLight },
+  dropdownItemTitle: { color: colors.textPrimary, fontSize: scaleFont(13), fontWeight: '900' },
+  channelSection: { gap: 10 },
+  channelCard: { backgroundColor: colors.inputBackground, borderColor: colors.border, borderRadius: 8, borderWidth: 1, gap: 8, padding: 12 },
+  channelHeader: { alignItems: 'flex-start', flexDirection: 'row', gap: 8 },
+  channelCopy: { flex: 1, gap: 3 },
+  channelName: { color: colors.textPrimary, fontSize: scaleFont(13), fontWeight: '900' },
+  channelValue: { color: colors.primary, fontSize: scaleFont(13), fontWeight: '900' },
+  totalBox: { backgroundColor: colors.surfaceSoft, borderRadius: 8, gap: 3, padding: 12 },
+  totalLabel: { color: colors.textSecondary, fontSize: scaleFont(12), fontWeight: '900' },
+  totalValue: { color: colors.textPrimary, fontSize: scaleFont(16), fontWeight: '900' },
+  emptyText: { color: colors.textSecondary, fontSize: scaleFont(12), fontWeight: '800' },
   actions: { flexDirection: 'row', gap: 10 },
   actionButton: { flex: 1 },
 });

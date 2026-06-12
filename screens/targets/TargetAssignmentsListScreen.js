@@ -7,7 +7,9 @@ import AppButton from '../../component/AppButton';
 import { colors } from '../../constants/colors';
 import { globalWidth, scaleFont } from '../../constants/globalWidth';
 import { listTargetAssignments, updateTargetAssignmentStatus } from '../../store/targets/targetApi';
-import { formatDate, formatMoney, formatNumber, getAssignmentList, getChannelName, getCurrency, getId, getProductName, getProductNickname, getRepName, getStatus, getTotalUnits, getTotalValue, statusColor } from './targetUtils';
+import { formatDate, formatMoney, formatNumber, getAssignmentList, getChannelName, getCurrency, getId, getProductName, getProductNickname, getStatus, getTotalUnits, getTotalValue, statusColor } from './targetUtils';
+import TargetItemCard from './TargetItemCard';
+import { buildItemGroups } from './targetDashboardUtils';
 
 export default function TargetAssignmentsListScreen({ navigation, userDetails }) {
   const insets = useSafeAreaInsets();
@@ -35,6 +37,7 @@ export default function TargetAssignmentsListScreen({ navigation, userDetails })
   }, [loadTargets]);
 
   const visibleTargets = useMemo(() => targets.filter(Boolean), [targets]);
+  const visibleGroups = useMemo(() => buildItemGroups(visibleTargets), [visibleTargets]);
 
   const toggleStatus = async (target) => {
     const id = getId(target);
@@ -58,16 +61,28 @@ export default function TargetAssignmentsListScreen({ navigation, userDetails })
 
         <View style={styles.card}>
           <AppButton onPress={() => navigation.navigate('TargetAssignmentForm')} title="+ Add Target Assignment" />
+          <AppButton onPress={() => navigation.navigate('ProductAccountabilityForm')} title="Set Product Accountability" variant="outline" />
           <View style={styles.searchBox}>
             <Ionicons color={colors.textMuted} name="search" size={18} />
-            <TextInput onChangeText={setSearch} placeholder="Search by rep, product, or channel..." placeholderTextColor={colors.textMuted} style={styles.searchInput} value={search} />
+            <TextInput onChangeText={setSearch} placeholder="Search by product or channel..." placeholderTextColor={colors.textMuted} style={styles.searchInput} value={search} />
           </View>
           <View style={styles.filterRow}>
             <Input label="Year" onChangeText={(year) => setFilters((current) => ({ ...current, year }))} value={filters.year} />
-            <Input label="Status" onChangeText={(status) => setFilters((current) => ({ ...current, status }))} value={filters.status} />
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>Status</Text>
+              <View style={styles.statusFilterRow}>
+                {['', 'active', 'inactive'].map((status) => {
+                  const selected = filters.status === status;
+                  return (
+                    <Pressable key={status || 'all'} onPress={() => setFilters((current) => ({ ...current, status }))} style={[styles.statusFilter, selected && styles.statusFilterActive]}>
+                      <Text style={[styles.statusFilterText, selected && styles.statusFilterTextActive]}>{status || 'All'}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
           </View>
           <View style={styles.filterRow}>
-            <Input label="Rep ID" onChangeText={(userId) => setFilters((current) => ({ ...current, userId }))} value={filters.userId || ''} />
             <Input label="Product ID" onChangeText={(productId) => setFilters((current) => ({ ...current, productId }))} value={filters.productId || ''} />
           </View>
           <View style={styles.filterRow}>
@@ -76,17 +91,17 @@ export default function TargetAssignmentsListScreen({ navigation, userDetails })
           </View>
         </View>
 
-        {visibleTargets.map((target) => (
-          <TargetCard
-            key={getId(target)}
-            onDuplicate={() => navigation.navigate('TargetAssignmentForm', { duplicateFrom: target })}
-            onEdit={() => navigation.navigate('TargetAssignmentForm', { assignment: target })}
-            onStatus={() => toggleStatus(target)}
-            onView={() => navigation.navigate('TargetAssignmentDetails', { assignment: target, assignmentId: getId(target) })}
-            target={target}
+        {visibleGroups.map((group) => (
+          <TargetItemCard
+            group={group}
+            key={group.id}
+            onPress={() => navigation.navigate('TargetAssignmentDetails', {
+              assignment: group.channelRows[0]?.targets?.[0],
+              assignmentId: getId(group.channelRows[0]?.targets?.[0]),
+            })}
           />
         ))}
-        {!visibleTargets.length ? <Text style={styles.emptyText}>No target assignments found.</Text> : null}
+        {!visibleGroups.length ? <Text style={styles.emptyText}>No target assignments found.</Text> : null}
       </ScrollView>
     </SafeAreaView>
   );
@@ -107,9 +122,9 @@ export function TargetCard({ onDuplicate, onEdit, onStatus, onView, readonly, ta
   return (
     <Pressable onPress={onView} style={styles.targetCard}>
       <View style={styles.targetTop}>
-        <View style={styles.avatar}><MaterialCommunityIcons color={colors.primary} name="account" size={19} /></View>
+        <View style={styles.avatar}><MaterialCommunityIcons color={colors.primary} name="package-variant-closed" size={19} /></View>
         <View style={styles.targetCopy}>
-          <Text style={styles.targetTitle}>{getRepName(target)}</Text>
+          <Text style={styles.targetTitle}>{getProductName(target)}</Text>
           <Text style={styles.targetSub}>{getProductName(target)} · {getProductNickname(target)}</Text>
           <Text style={styles.targetSub}>{getChannelName(target)} · {formatDate(target.startDate)} - {formatDate(target.endDate)}</Text>
         </View>
@@ -151,6 +166,11 @@ const styles = StyleSheet.create({
   inputGroup: { flex: 1, gap: 5 },
   label: { color: colors.textPrimary, fontSize: scaleFont(11), fontWeight: '800' },
   input: { backgroundColor: colors.inputBackground, borderColor: colors.border, borderRadius: 8, borderWidth: 1, color: colors.textPrimary, minHeight: 40, paddingHorizontal: 10 },
+  statusFilterRow: { flexDirection: 'row', gap: 6 },
+  statusFilter: { alignItems: 'center', borderColor: colors.border, borderRadius: 8, borderWidth: 1, flex: 1, minHeight: 40, justifyContent: 'center' },
+  statusFilterActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  statusFilterText: { color: colors.textPrimary, fontSize: scaleFont(11), fontWeight: '900', textTransform: 'capitalize' },
+  statusFilterTextActive: { color: colors.white },
   targetCard: { backgroundColor: colors.white, borderColor: colors.border, borderRadius: 8, borderWidth: 1, gap: 12, padding: 14 },
   targetTop: { alignItems: 'center', flexDirection: 'row', gap: 10 },
   avatar: { alignItems: 'center', backgroundColor: colors.primaryLight, borderRadius: 18, height: 36, justifyContent: 'center', width: 36 },

@@ -1,5 +1,7 @@
 import { apiRequest } from '../apiClient';
 
+const currentYear = () => new Date().getFullYear();
+
 const toQueryString = (params = {}) => {
   const query = Object.entries(params)
     .filter(([, value]) => value !== undefined && value !== null && value !== '')
@@ -10,7 +12,7 @@ const toQueryString = (params = {}) => {
 };
 
 export const listTargetPhasing = (token, params = {}) =>
-  apiRequest(`/target-phasing${toQueryString(params)}`, { token });
+  apiRequest(`/target-phasing${toQueryString({ year: currentYear(), ...params })}`, { token });
 
 export const getTargetPhasingById = (token, id) =>
   apiRequest(`/target-phasing/${id}`, { token });

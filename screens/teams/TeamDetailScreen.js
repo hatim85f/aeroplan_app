@@ -17,6 +17,7 @@ import { colors } from "../../constants/colors";
 import { scaleFont } from "../../constants/globalWidth";
 import { getDisplayName, getProfilePicture } from "../../constants/profile";
 import { canManageStructure } from "../../constants/roles";
+import { navigateBack } from "../../navigation/navigationUtils";
 import {
   deleteTeam,
   getTeam,
@@ -191,7 +192,12 @@ export default function TeamDetailScreen({ navigation, route, userDetails }) {
               <PersonRow
                 key={userId || member.appId}
                 canRemove={canEditTeams}
-                onPress={() => navigation.navigate("TeamMemberDetail", { teamId, member })}
+                onPress={() => navigation.navigate("TeamMemberDetail", {
+                  managerName: getTeamManagerName(team),
+                  member,
+                  teamId,
+                  teamName: getTeamName(team),
+                })}
                 onRemove={() => handleRemoveMember(member)}
                 person={member}
                 removing={removingId === userId}
@@ -238,7 +244,7 @@ export default function TeamDetailScreen({ navigation, route, userDetails }) {
       >
         <View style={styles.header}>
           <Pressable
-            onPress={() => navigation.navigate("Teams")}
+            onPress={() => navigateBack(navigation, "Teams")}
             style={styles.headerIcon}
           >
             <Ionicons
@@ -443,6 +449,15 @@ function isMemberActive(member) {
   if (member.resignedAt || member.deactivatedAt || member.leftAt) return false;
   if (["inactive", "not active", "resigned", "terminated", "disabled"].includes(status)) return false;
   return true;
+}
+
+function getTeamManagerName(team = {}) {
+  const manager = team.managerId || team.manager || team.owner;
+  if (typeof manager === "string") {
+    return team.managerName || manager;
+  }
+
+  return team.managerName || manager?.fullName || manager?.displayName || manager?.name || "Manager";
 }
 
 const styles = StyleSheet.create({

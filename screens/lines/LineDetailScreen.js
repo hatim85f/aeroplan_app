@@ -18,6 +18,7 @@ import { colors } from '../../constants/colors';
 import { scaleFont } from '../../constants/globalWidth';
 import { canManageStructure } from '../../constants/roles';
 import { getDisplayName, getProfilePicture } from '../../constants/profile';
+import { navigateBack } from '../../navigation/navigationUtils';
 import { createTeamInvitation } from '../../store/teamInvitations/teamInvitationActions';
 import {
   assignProductsToLine,
@@ -257,7 +258,7 @@ export default function LineDetailScreen({ navigation, route, userDetails }) {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>
-          <Pressable onPress={() => navigation.navigate('Lines')} style={styles.headerIcon}>
+          <Pressable onPress={() => navigateBack(navigation, 'Lines')} style={styles.headerIcon}>
             <Ionicons color={colors.textPrimary} name="chevron-back" size={28} />
           </Pressable>
           <Text style={styles.title}>Line Details</Text>

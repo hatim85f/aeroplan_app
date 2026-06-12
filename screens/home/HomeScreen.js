@@ -1,6 +1,8 @@
+import { useCallback, useEffect, useState } from "react";
 import {
   Image,
   Pressable,
+  RefreshControl,
   SafeAreaView,
   ScrollView,
   StyleSheet,
@@ -13,69 +15,207 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors } from "../../constants/colors";
 import { scaleFont } from '../../constants/globalWidth';
 import { getDisplayName, getProfileInitials, getProfilePicture } from "../../constants/profile";
+import { canManageStructure } from "../../constants/roles";
+import { getSalesOverview } from "../../store/sales/salesApi";
+import { getMyForecast, getTeamForecasts } from "../../store/forecasts/forecastApi";
+import { getMyAchievement, getTeamAchievement } from "../../store/achievements/achievementApi";
+import { getManagerDashboard, getMyCalendar } from "../../store/planning/planningApi";
+import { getNotifications } from "../../store/notifications/notificationActions";
 
-const planItems = [
-  {
-    name: "Dr. Sarah Clinic",
-    area: "North Region  -  North Zone",
-    time: "10:30 AM",
-    status: "Scheduled",
-  },
-  {
-    name: "City Medical Center",
-    area: "East Zone  -  Central Area",
-    time: "12:00 PM",
-    status: "Planned",
-  },
-  {
-    name: "Al Noor Pharmacy",
-    area: "West Zone  -  West Area",
-    time: "02:30 PM",
-    status: "Planned",
-  },
-  {
-    name: "Life Care Hospital",
-    area: "North Region  -  South Area",
-    time: "04:00 PM",
-    status: "Planned",
-  },
-];
+const fmtMoney = (n) => "$" + Math.round(Number(n) || 0).toLocaleString("en-US");
 
-const metrics = [
-  {
-    color: colors.primary,
-    icon: "currency-usd",
-    label: "MTD Sales",
-    value: "$18,450",
-    sub: "This Month",
-  },
-  {
-    color: colors.success,
-    icon: "chart-line",
-    label: "Forecast",
-    value: "$24,900",
-    sub: "This Month",
-  },
-];
-
-const actions = [
-  { color: colors.primary, icon: "cart-plus", label: "Add Order" },
-  { color: colors.success, icon: "chart-bar", label: "Modify Forecast" },
-  { color: colors.secondary, icon: "calendar-month", label: "New Daily Plan" },
-  { color: "#ff7a1a", icon: "file-chart", label: "Check Sales Details" },
-];
+const statusLabel = (status) => {
+  const s = String(status || "").toLowerCase();
+  if (s === "submitted") return "Submitted";
+  if (s === "draft") return "Draft";
+  return status || "Planned";
+};
 
 export default function HomeScreen({ navigation, userDetails }) {
   const insets = useSafeAreaInsets();
   const user = userDetails?.user || {};
+  const token = userDetails?.token;
   const displayName = getDisplayName(user, "User");
   const firstName = displayName.split(" ")[0] || "User";
   const profilePicture = getProfilePicture(user);
+  const isManager = canManageStructure(user);
+
+  const [loading, setLoading] = useState(true);
+  const [salesValue, setSalesValue] = useState(null);
+  const [forecastValue, setForecastValue] = useState(null);
+  const [achievementPct, setAchievementPct] = useState(null);
+  const [planVisits, setPlanVisits] = useState([]);
+  const [visitsToday, setVisitsToday] = useState(0);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  const load = useCallback(async () => {
+    if (!token) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth() + 1;
+    const todayISO = `${year}-${String(month).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+
+    const [salesRes, forecastRes, achievementRes, planRes, notifRes] =
+      await Promise.allSettled([
+        getSalesOverview(token, { year, month }),
+        isManager
+          ? getTeamForecasts(token, { year, month })
+          : getMyForecast(token, { year, month }),
+        isManager
+          ? getTeamAchievement(token, { year, month })
+          : getMyAchievement(token, { year, month }),
+        isManager
+          ? getManagerDashboard(token, { date: todayISO })
+          : getMyCalendar(token, { startDate: todayISO, endDate: todayISO }),
+        getNotifications(token),
+      ]);
+
+    // Sales — prefer the role-attributed achievement value (rep = own assigned share,
+    // manager = their team); fall back to the raw sales-overview total.
+    const achSales = achievementRes.status === "fulfilled"
+      ? achievementRes.value?.data?.summaryCards?.monthlySalesValue
+      : undefined;
+    if (achSales != null) {
+      setSalesValue(Number(achSales) || 0);
+    } else if (salesRes.status === "fulfilled") {
+      setSalesValue(Number(salesRes.value?.data?.totalCalculatedCifUsd) || 0);
+    } else {
+      setSalesValue(0);
+    }
+
+    // Forecast
+    if (forecastRes.status === "fulfilled") {
+      const d = forecastRes.value?.data || {};
+      const fv =
+        d.totalForecastValue ??
+        d.totalMonthlyTargetValue ??
+        d.summaryCards?.forecastValue ??
+        0;
+      setForecastValue(Number(fv) || 0);
+    } else {
+      setForecastValue(0);
+    }
+
+    // Achievement
+    if (achievementRes.status === "fulfilled") {
+      const sc = achievementRes.value?.data?.summaryCards || {};
+      setAchievementPct(Math.round(Number(sc.monthlyAchievementPercentage) || 0));
+    } else {
+      setAchievementPct(0);
+    }
+
+    // Plan / visits
+    if (planRes.status === "fulfilled") {
+      const d = planRes.value?.data || {};
+      if (isManager) {
+        const reps = Array.isArray(d.reps) ? d.reps : [];
+        const flattened = [];
+        reps.forEach((rep) => {
+          if ((rep?.visitsCount || 0) > 0 && Array.isArray(rep?.visits)) {
+            rep.visits.forEach((v) => {
+              flattened.push({
+                key: String(v?.visitId || `${rep?.userId}-${flattened.length}`),
+                accountName: v?.accountName || "Account",
+                person: rep?.userName || "",
+                status: v?.planStatus,
+              });
+            });
+          }
+        });
+        setPlanVisits(flattened);
+        setVisitsToday(Number(d.summaryCards?.totalVisits) || flattened.length);
+      } else {
+        const visits = Array.isArray(d.visits) ? d.visits : [];
+        setPlanVisits(
+          visits.map((v, i) => ({
+            key: String(v?.visitId || i),
+            accountName: v?.accountName || "Account",
+            person: "",
+            status: v?.planStatus,
+          })),
+        );
+        setVisitsToday(visits.length);
+      }
+    } else {
+      setPlanVisits([]);
+      setVisitsToday(0);
+    }
+
+    // Notifications unread count
+    if (notifRes.status === "fulfilled") {
+      const arr = Array.isArray(notifRes.value?.data) ? notifRes.value.data : [];
+      setUnreadCount(arr.filter((n) => !n?.isOpened).length);
+    } else {
+      setUnreadCount(0);
+    }
+
+    setLoading(false);
+  }, [token, isManager]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const metrics = [
+    {
+      color: colors.primary,
+      icon: "currency-usd",
+      label: "MTD Sales",
+      value: loading && salesValue == null ? "—" : fmtMoney(salesValue),
+      sub: "This Month",
+    },
+    {
+      color: colors.success,
+      icon: "chart-line",
+      label: "Forecast",
+      value: loading && forecastValue == null ? "—" : fmtMoney(forecastValue),
+      sub: "This Month",
+    },
+    {
+      color: colors.secondary,
+      icon: "speedometer",
+      label: "MTD Achievement",
+      value: loading && achievementPct == null ? "—" : `${achievementPct || 0}%`,
+      sub: "vs Target",
+    },
+  ];
+
+  const actions = [
+    {
+      color: colors.primary,
+      icon: "cart-plus",
+      label: "Add Order",
+      route: "CreateOrder",
+    },
+    {
+      color: colors.success,
+      icon: "chart-bar",
+      label: "Modify Forecast",
+      route: isManager ? "ForecastTeam" : "Forecast",
+    },
+    {
+      color: colors.secondary,
+      icon: "calendar-month",
+      label: "New Daily Plan",
+      route: "PlanningCalendar",
+    },
+    {
+      color: "#ff7a1a",
+      icon: "file-chart",
+      label: "Check Sales Details",
+      route: "SalesOverview",
+    },
+  ];
 
   return (
     <SafeAreaView style={[styles.root, { marginTop: Math.max(insets.top, 26) }]}>
       <ScrollView
         contentContainerStyle={styles.container}
+        refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>
@@ -91,7 +231,7 @@ export default function HomeScreen({ navigation, userDetails }) {
           </View>
           <View style={styles.headerActions}>
             <Pressable
-              onPress={() => navigation.navigate("TeamInvitations")}
+              onPress={() => navigation.navigate("Notifications")}
               style={styles.bell}
             >
               <Ionicons
@@ -115,14 +255,17 @@ export default function HomeScreen({ navigation, userDetails }) {
           <View style={styles.heroCopy}>
             <Text style={styles.heroTitle}>AI Sales Plan</Text>
             <Text style={styles.heroStrong}>
-              8 activities planned for today
+              {visitsToday || 0} {visitsToday === 1 ? "account" : "accounts"} to visit today
             </Text>
             <Text style={styles.heroText}>
               Start with North Zone.{"\n"}Maximize coverage.
             </Text>
-            <View style={styles.heroButton}>
+            <Pressable
+              onPress={() => navigation.navigate("PlanningCalendar")}
+              style={styles.heroButton}
+            >
               <Text style={styles.heroButtonText}>View Plan</Text>
-            </View>
+            </Pressable>
           </View>
           <Image
             resizeMode="contain"
@@ -133,7 +276,10 @@ export default function HomeScreen({ navigation, userDetails }) {
 
         <View style={styles.metricRow}>
           {metrics.map((metric) => (
-            <View key={metric.label} style={styles.metricCard}>
+            <View
+              key={metric.label}
+              style={[styles.metricCard, styles.metricCardHalf]}
+            >
               <View style={[styles.metricIcon, { backgroundColor: metric.color }]}>
                 <MaterialCommunityIcons
                   color={colors.white}
@@ -150,93 +296,116 @@ export default function HomeScreen({ navigation, userDetails }) {
 
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Today's Plan</Text>
-          <Text style={styles.link}>View All</Text>
+          <Pressable onPress={() => navigation.navigate("PlanningCalendar")}>
+            <Text style={styles.link}>View All</Text>
+          </Pressable>
         </View>
 
-        {planItems.map((item, index) => (
-          <View key={item.name} style={styles.planCard}>
+        {planVisits.map((item, index) => (
+          <Pressable
+            key={item.key}
+            onPress={() => navigation.navigate("PlanningCalendar")}
+            style={styles.planCard}
+          >
             <View
               style={[
                 styles.planIcon,
-                index === 2 && styles.greenIcon,
-                index === 3 && styles.orangeIcon,
+                index % 3 === 1 && styles.greenIcon,
+                index % 3 === 2 && styles.orangeIcon,
               ]}
             >
-              <Text style={styles.planIconText}>{index === 2 ? "+" : "B"}</Text>
+              <Text style={styles.planIconText}>
+                {String(item.accountName || "?").trim().charAt(0).toUpperCase() || "?"}
+              </Text>
             </View>
             <View style={styles.planMiddle}>
-              <Text style={styles.planName}>{item.name}</Text>
-              <Text style={styles.planArea}>{item.area}</Text>
-              <Text style={styles.planTime}>Clock {item.time}</Text>
+              <Text style={styles.planName}>{item.accountName}</Text>
+              {isManager && item.person ? (
+                <Text style={styles.planArea}>{item.person}</Text>
+              ) : null}
+              <Text style={styles.planTime}>Visit planned today</Text>
             </View>
             <View style={styles.planRight}>
-              <Text style={styles.statusPill}>{item.status}</Text>
-              <View style={styles.smallButton}>
-                <Text style={styles.smallButtonText}>
-                  {index === 0 ? "Start Plan" : "View Plan"}
-                </Text>
+              <Text style={styles.statusPill}>{statusLabel(item.status)}</Text>
+              <View style={styles.planArrowBtn}>
+                <Ionicons name="arrow-forward" size={16} color={colors.primary} />
               </View>
             </View>
-          </View>
+          </Pressable>
         ))}
+        {!loading && !planVisits.length ? (
+          <Text style={styles.empty}>No visits planned for today.</Text>
+        ) : null}
 
         <Text style={styles.sectionTitle}>Quick Actions</Text>
         <View style={styles.actionGrid}>
           {actions.map((action) => (
-            <View key={action.label} style={styles.actionCard}>
+            <Pressable
+              key={action.label}
+              onPress={() => navigation.navigate(action.route)}
+              style={styles.actionCard}
+            >
               <MaterialCommunityIcons color={action.color} name={action.icon} size={28} />
               <Text style={styles.actionLabel}>{action.label}</Text>
-            </View>
+            </Pressable>
           ))}
         </View>
       </ScrollView>
 
       <View style={styles.tabBar}>
-        <Pressable style={styles.tabItem}>
+        <Pressable
+          onPress={() => navigation.navigate("Dashboard")}
+          style={styles.tabItem}
+        >
           <Ionicons color={colors.primary} name="home" size={24} />
           <Text style={styles.activeTab}>Home</Text>
         </Pressable>
-        <Pressable style={styles.tabItem}>
-          <Ionicons
-            color={colors.textSecondary}
-            name="people-outline"
-            size={23}
-          />
-          <Text style={styles.tabText}>Customers</Text>
-        </Pressable>
         <Pressable
-          onPress={() => navigation.navigate("Teams")}
-          style={styles.tabItem}
-        >
-          <Ionicons color={colors.textSecondary} name="people" size={23} />
-          <Text style={styles.tabText}>Teams</Text>
-        </Pressable>
-        <Pressable
-          onPress={() => navigation.navigate("Lines")}
-          style={styles.tabItem}
-        >
-          <MaterialCommunityIcons color={colors.primary} name="layers-triple" size={23} />
-          <Text style={styles.activeTab}>Lines</Text>
-        </Pressable>
-        <Pressable style={styles.tabItem}>
-          <MaterialCommunityIcons
-            color={colors.textSecondary}
-            name="chart-bar"
-            size={23}
-          />
-          <Text style={styles.tabText}>Reports</Text>
-        </Pressable>
-        <Pressable
-          onPress={() => navigation.navigate("TeamInvitations")}
+          onPress={() => navigation.navigate("PlanningCalendar")}
           style={styles.tabItem}
         >
           <Ionicons
-            color={colors.textSecondary}
+            color={colors.textMuted}
+            name="calendar-outline"
+            size={23}
+          />
+          <Text style={styles.tabText}>Planning</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => navigation.navigate("MyTasks")}
+          style={styles.tabItem}
+        >
+          <Ionicons
+            color={colors.textMuted}
+            name="checkbox-outline"
+            size={23}
+          />
+          <Text style={styles.tabText}>Tasks</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => navigation.navigate("Orders")}
+          style={styles.tabItem}
+        >
+          <Ionicons
+            color={colors.textMuted}
+            name="receipt-outline"
+            size={23}
+          />
+          <Text style={styles.tabText}>Orders</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => navigation.navigate("Notifications")}
+          style={styles.tabItem}
+        >
+          <Ionicons
+            color={colors.textMuted}
             name="notifications-outline"
             size={23}
           />
           <Text style={styles.tabText}>Notifications</Text>
-          <Text style={styles.badge}>3</Text>
+          {unreadCount > 0 ? (
+            <Text style={styles.badge}>{unreadCount > 99 ? "99+" : unreadCount}</Text>
+          ) : null}
         </Pressable>
       </View>
     </SafeAreaView>
@@ -261,7 +430,7 @@ const styles = StyleSheet.create({
   },
   menuButton: {
     alignItems: "center",
-    backgroundColor: colors.white,
+    backgroundColor: colors.surface,
     borderColor: colors.border,
     borderRadius: 18,
     borderWidth: 1,
@@ -292,7 +461,7 @@ const styles = StyleSheet.create({
   },
   avatar: {
     alignItems: "center",
-    backgroundColor: colors.white,
+    backgroundColor: colors.surface,
     borderColor: colors.border,
     borderRadius: 24,
     borderWidth: 1,
@@ -372,6 +541,7 @@ const styles = StyleSheet.create({
   },
   metricRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 10,
   },
   metricCard: {
@@ -382,6 +552,10 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 7,
     padding: 12,
+  },
+  metricCardHalf: {
+    flexBasis: "30%",
+    flexGrow: 1,
   },
   metricIcon: {
     alignItems: "center",
@@ -479,6 +653,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
   },
+  planArrowBtn: {
+    alignItems: "center",
+    backgroundColor: colors.surfaceSoft,
+    borderRadius: 15,
+    height: 30,
+    justifyContent: "center",
+    width: 30,
+  },
   smallButton: {
     borderColor: colors.primary,
     borderRadius: 8,
@@ -490,6 +672,12 @@ const styles = StyleSheet.create({
     color: colors.primary,
     fontSize: scaleFont(11),
     fontWeight: "900",
+  },
+  empty: {
+    color: colors.textSecondary,
+    fontSize: scaleFont(13),
+    paddingVertical: 14,
+    textAlign: "center",
   },
   actionGrid: {
     flexDirection: "row",
@@ -515,17 +703,23 @@ const styles = StyleSheet.create({
   },
   tabBar: {
     alignItems: "center",
-    backgroundColor: colors.white,
+    backgroundColor: colors.surface,
     borderColor: colors.border,
-    borderTopWidth: 1,
-    bottom: 0,
+    borderWidth: 1,
+    borderRadius: 20,
+    bottom: 16,
     flexDirection: "row",
-    height: 78,
+    height: 64,
     justifyContent: "space-around",
-    left: 0,
-    paddingBottom: 14,
+    left: 14,
+    paddingVertical: 8,
     position: "absolute",
-    right: 0,
+    right: 14,
+    shadowColor: colors.shadow,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 12,
+    elevation: 8,
   },
   tabItem: {
     alignItems: "center",
@@ -538,7 +732,7 @@ const styles = StyleSheet.create({
     fontWeight: "900",
   },
   tabText: {
-    color: colors.textSecondary,
+    color: colors.textMuted,
     fontSize: scaleFont(12),
     fontWeight: "800",
   },

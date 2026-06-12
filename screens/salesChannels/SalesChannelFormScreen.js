@@ -18,6 +18,7 @@ import FormInput from '../../component/FormInput';
 import { colors } from '../../constants/colors';
 import { globalWidth, scaleFont } from '../../constants/globalWidth';
 import { canManageStructure } from '../../constants/roles';
+import { navigateBack } from '../../navigation/navigationUtils';
 import {
   createSalesChannel,
   getSalesChannelById,
@@ -120,7 +121,7 @@ export default function SalesChannelFormScreen({ navigation, route, userDetails 
     <SafeAreaView style={[styles.root, { marginTop: Math.max(insets.top, 26) }]}>
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <Pressable onPress={() => navigation.navigate(isEditing ? 'SalesChannelDetail' : 'SalesChannels', { channelId })} style={styles.backButton}>
+          <Pressable onPress={() => navigateBack(navigation, isEditing ? 'SalesChannelDetail' : 'SalesChannels', { channelId })} style={styles.backButton}>
             <Ionicons color={colors.textPrimary} name="chevron-back" size={27} />
           </Pressable>
           <Text style={styles.title}>{isEditing ? 'Edit Channel' : 'Add Channel'}</Text>

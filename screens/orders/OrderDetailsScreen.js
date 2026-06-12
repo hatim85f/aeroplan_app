@@ -16,6 +16,7 @@ import AppButton from '../../component/AppButton';
 import { colors } from '../../constants/colors';
 import { globalWidth, scaleFont } from '../../constants/globalWidth';
 import { canManageStructure } from '../../constants/roles';
+import { navigateBack } from '../../navigation/navigationUtils';
 import { getCurrentUser } from '../../store/auth/authActions';
 import {
   deleteOrder,
@@ -139,7 +140,7 @@ export default function OrderDetailsScreen({ navigation, route, userDetails }) {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>
-          <Pressable onPress={() => navigation.navigate('Orders')} style={styles.iconButton}>
+          <Pressable onPress={() => navigateBack(navigation, 'Orders')} style={styles.iconButton}>
             <Ionicons color={colors.textPrimary} name="chevron-back" size={27} />
           </Pressable>
           <Text style={styles.title}>Order Details</Text>

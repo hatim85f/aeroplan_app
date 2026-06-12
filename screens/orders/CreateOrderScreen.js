@@ -18,6 +18,7 @@ import AppButton from '../../component/AppButton';
 import { colors } from '../../constants/colors';
 import { globalWidth, scaleFont } from '../../constants/globalWidth';
 import { canManageStructure } from '../../constants/roles';
+import { navigateBack } from '../../navigation/navigationUtils';
 import { getAccounts } from '../../store/accounts/accountActions';
 import { getCurrentUser } from '../../store/auth/authActions';
 import { createOrder, getOrderInitData, markOrderEmailSent } from '../../store/orders/orderActions';
@@ -28,6 +29,7 @@ import { getAccountId, getAccountName } from '../accounts/accountUtils';
 import { getProductChannelPricing, getProductId, getProductName, getProductNickname } from '../products/productUtils';
 import { asSalesChannelList, getSalesChannelId, getSalesChannelKey, getSalesChannelName } from '../salesChannels/salesChannelUtils';
 import { asSalesTeamList } from '../salesTeam/salesTeamUtils';
+import OrderTargetProgress from './OrderTargetProgress';
 import {
   asAccountList,
   asProductList,
@@ -272,6 +274,18 @@ export default function CreateOrderScreen({ navigation, route, userDetails }) {
     };
   }, { quantity: 0, cifUsd: 0, wholesaleAed: 0, retailAed: 0 }), [rows, channel]);
 
+  const targetProgressItems = useMemo(() => rows.map((row) => {
+    const quantity = numberValue(row.quantity);
+    if (!row.product || quantity <= 0) return null;
+    const pricing = getPricing(row.product);
+    return {
+      productId: row.product?._id || row.product?.id || row.product?.productId || '',
+      cifUsd: quantity * numberValue(pricing.cifUsd),
+      wholesaleAed: quantity * numberValue(pricing.wholesaleAed),
+      retailAed: quantity * numberValue(pricing.retailAed),
+    };
+  }).filter(Boolean), [rows, channel]);
+
   const saveOrder = async () => {
     const validItems = rows.filter((row) => row.product && numberValue(row.quantity) > 0);
     if (!account || !channel || !validItems.length) {
@@ -359,7 +373,7 @@ export default function CreateOrderScreen({ navigation, route, userDetails }) {
     <SafeAreaView style={[styles.root, { marginTop: Math.max(insets.top, 26) }]}>
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <Pressable onPress={() => navigation.navigate('Orders')} style={styles.iconButton}>
+          <Pressable onPress={() => navigateBack(navigation, 'Orders')} style={styles.iconButton}>
             <Ionicons color={colors.textPrimary} name="chevron-back" size={27} />
           </Pressable>
           <Text style={styles.title}>Create Order</Text>
@@ -566,6 +580,12 @@ export default function CreateOrderScreen({ navigation, route, userDetails }) {
               <MetricLine label="Total Wholesale (AED)" value={money(totals.wholesaleAed)} />
               <MetricLine label="Total Retail (AED)" value={money(totals.retailAed)} />
             </View>
+            <OrderTargetProgress
+              channelId={getSalesChannelId(channel)}
+              items={targetProgressItems}
+              token={token}
+              userDetails={userDetails}
+            />
             <TextInput
               multiline
               onChangeText={setNotes}

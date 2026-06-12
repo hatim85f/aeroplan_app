@@ -20,6 +20,7 @@ import FormInput from '../../component/FormInput';
 import { colors } from '../../constants/colors';
 import { globalWidth, scaleFont } from '../../constants/globalWidth';
 import { canManageStructure } from '../../constants/roles';
+import { navigateBack } from '../../navigation/navigationUtils';
 import { DEFAULT_WEBSITE_URL } from '../../store/appMainDetails/appMainDetailsActions';
 import { createProduct, getProductById, updateProduct } from '../../store/products/productActions';
 import { listSalesChannels } from '../../store/salesChannels/salesChannelActions';
@@ -250,11 +251,11 @@ export default function ProductFormScreen({ navigation, route, userDetails }) {
 
   const goBack = () => {
     if (isEditing) {
-      navigation.navigate('ProductDetail', { productId });
+      navigateBack(navigation, 'ProductDetail', { productId });
       return;
     }
 
-    navigation.navigate('Products');
+    navigateBack(navigation, 'Products');
   };
 
   if (!isManager) {

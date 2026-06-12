@@ -18,6 +18,8 @@ import AppButton from '../../component/AppButton';
 import { colors } from '../../constants/colors';
 import { globalWidth, scaleFont } from '../../constants/globalWidth';
 import { listOrders } from '../../store/orders/orderActions';
+import { getMatchJob, matchSalesOrders } from '../../store/sales/salesApi';
+import { canManageStructure } from '../../constants/roles';
 import {
   asOrderList,
   formatNumber,
@@ -59,6 +61,51 @@ export default function OrdersListScreen({ navigation, userDetails }) {
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
   const [loading, setLoading] = useState(false);
+  const [matchingSales, setMatchingSales] = useState(false);
+  const canManage = canManageStructure(userDetails?.user);
+
+  const runSalesMatch = () => {
+    Alert.alert(
+      'Run sales match',
+      'Match all sales records against submitted orders? Orders found in sales will be marked as matched.',
+      [
+        { style: 'cancel', text: 'Cancel' },
+        {
+          onPress: async () => {
+            try {
+              setMatchingSales(true);
+              const now = new Date();
+              const start = await matchSalesOrders(token, { year: now.getFullYear(), month: now.getMonth() + 1 });
+              let result = start?.data || start || {};
+
+              // The job runs in the background on the server — poll until done.
+              if (result.started) {
+                result = null;
+                for (let attempt = 0; attempt < 45; attempt += 1) {
+                  await new Promise((resolve) => setTimeout(resolve, 2000));
+                  const jobResult = await getMatchJob(token, 'orders').catch(() => null);
+                  const job = jobResult?.data || jobResult;
+                  if (job?.status === 'done') { result = job.result || {}; break; }
+                  if (job?.status === 'failed') throw new Error(job.error || 'Matching failed.');
+                }
+                if (!result) throw new Error('Matching is still running in the background — refresh in a minute.');
+              }
+
+              const matched = result?.matchedCount ?? 0;
+              const review = result?.needsReviewCount ?? 0;
+              Alert.alert('Matching completed', `${matched} matched, ${review} need review.`);
+              await loadOrders();
+            } catch (error) {
+              Alert.alert('Matching failed', error.message);
+            } finally {
+              setMatchingSales(false);
+            }
+          },
+          text: 'Run',
+        },
+      ],
+    );
+  };
 
   const loadOrders = useCallback(async () => {
     if (!token) return;
@@ -137,6 +184,12 @@ export default function OrdersListScreen({ navigation, userDetails }) {
                 <Text style={styles.title}>Orders</Text>
                 <Text style={styles.subtitle}>Current month orders and sales matching</Text>
               </View>
+              {canManage ? (
+                <Pressable disabled={matchingSales} onPress={runSalesMatch} style={[styles.matchButton, matchingSales && styles.matchButtonDisabled]}>
+                  <Ionicons color={colors.primary} name={matchingSales ? 'sync-outline' : 'git-compare-outline'} size={18} />
+                  <Text style={styles.matchButtonText}>{matchingSales ? 'Matching…' : 'Match Sales'}</Text>
+                </Pressable>
+              ) : null}
             </View>
 
             <View style={styles.topActions}>
@@ -310,6 +363,9 @@ const styles = StyleSheet.create({
   root: { backgroundColor: colors.backgroundColor, flex: 1 },
   container: { gap: globalWidth('3%'), padding: globalWidth('4.1%'), paddingBottom: globalWidth('8.7%') },
   header: { alignItems: 'center', flexDirection: 'row', gap: globalWidth('3%') },
+  matchButton: { alignItems: 'center', borderColor: colors.primary, borderRadius: 8, borderWidth: 1, flexDirection: 'row', gap: 4, paddingHorizontal: 10, paddingVertical: 7 },
+  matchButtonDisabled: { opacity: 0.55 },
+  matchButtonText: { color: colors.primary, fontSize: scaleFont(11), fontWeight: '900' },
   iconButton: { alignItems: 'center', height: globalWidth('11.3%'), justifyContent: 'center', width: globalWidth('11.3%') },
   headerCopy: { flex: 1 },
   title: { color: colors.textPrimary, fontSize: scaleFont(22), fontWeight: '900' },

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import {
   Alert,
   Image,
+  Linking,
   Pressable,
   RefreshControl,
   SafeAreaView,
@@ -18,6 +19,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors } from "../../constants/colors";
 import { scaleFont } from "../../constants/globalWidth";
 import { getDisplayName, getProfileInitials, getProfilePicture } from "../../constants/profile";
+import { canManageStructure } from "../../constants/roles";
+import { navigateBack } from "../../navigation/navigationUtils";
 import {
   closeMedicalRepProductAssignments,
   createMedicalRepProductAssignment,
@@ -28,14 +31,18 @@ import { listProducts } from "../../store/products/productActions";
 import { asProductList, getProductId, getProductName, getProductNickname } from "../products/productUtils";
 import { formatDate } from "./teamUtils";
 
-const tabs = ["Overview", "Products"];
+const managerTabs = ["Overview", "Products"];
+const readonlyTabs = ["Overview"];
 
 export default function TeamMemberDetailScreen({ navigation, route, userDetails }) {
   const insets = useSafeAreaInsets();
   const token = userDetails?.token;
-  const canManageAssignments = isManager(userDetails?.user);
+  const canManageAssignments = canManageStructure(userDetails?.user);
+  const visibleTabs = canManageAssignments ? managerTabs : readonlyTabs;
   const member = route?.params?.member || {};
   const teamId = route?.params?.teamId;
+  const routeManagerName = route?.params?.managerName;
+  const routeTeamName = route?.params?.teamName;
   const medicalRepId = getMemberId(member);
   const [activeTab, setActiveTab] = useState("Overview");
   const [assignments, setAssignments] = useState([]);
@@ -48,6 +55,13 @@ export default function TeamMemberDetailScreen({ navigation, route, userDetails 
   const [activeDateField, setActiveDateField] = useState("");
   const [draft, setDraft] = useState(emptyAssignmentDraft());
   const active = isMemberActive(member);
+  const phone = getMemberPhone(member);
+
+  useEffect(() => {
+    if (!visibleTabs.includes(activeTab)) {
+      setActiveTab(visibleTabs[0]);
+    }
+  }, [activeTab, visibleTabs]);
 
   const loadAssignments = useCallback(async () => {
     if (!token || !medicalRepId) return;
@@ -90,6 +104,7 @@ export default function TeamMemberDetailScreen({ navigation, route, userDetails 
     setDraft({
       endDate: getAssignmentEndDate(assignment),
       notes: assignment.notes || "",
+      productPercentages: { [getAssignmentProductId(assignment)]: String(getAssignmentPercentage(assignment)) },
       productIds: [getAssignmentProductId(assignment)].filter(Boolean),
       startDate: getAssignmentStartDate(assignment),
     });
@@ -116,23 +131,39 @@ export default function TeamMemberDetailScreen({ navigation, route, userDetails 
       Alert.alert("Missing start date", "Enter the assignment start date.");
       return;
     }
+    if (!draft.endDate) {
+      Alert.alert("Missing end date", "Enter the assignment end date.");
+      return;
+    }
     if (draft.endDate && new Date(draft.endDate).getTime() < new Date(draft.startDate).getTime()) {
       Alert.alert("Invalid dates", "End date cannot be before start date.");
       return;
+    }
+    for (const productId of selectedProductIds) {
+      const percentage = Number(draft.productPercentages?.[productId] || 0);
+      if (!Number.isFinite(percentage) || percentage < 0 || percentage > 100) {
+        Alert.alert("Invalid accountability", "Accountability percentage must be between 0 and 100.");
+        return;
+      }
     }
 
     try {
       setUpdating(true);
       if (editingAssignmentId) {
+        const productId = selectedProductIds[0];
         await updateMedicalRepProductAssignment(token, editingAssignmentId, {
           startDate: draft.startDate,
           endDate: draft.endDate,
+          accountabilityPercentage: Number(draft.productPercentages?.[productId] || 0),
           notes: draft.notes.trim(),
         });
       } else {
         await createMedicalRepProductAssignment(token, {
           medicalRepId,
-          productIds: selectedProductIds,
+          products: selectedProductIds.map((productId) => ({
+            productId,
+            percentage: Number(draft.productPercentages?.[productId] || 0),
+          })),
           startDate: draft.startDate,
           endDate: draft.endDate,
           notes: draft.notes.trim(),
@@ -177,6 +208,13 @@ export default function TeamMemberDetailScreen({ navigation, route, userDetails 
     ]);
   };
 
+  const callMember = () => {
+    const dialNumber = toDialNumber(phone);
+    if (dialNumber) {
+      Linking.openURL(`tel:${dialNumber}`);
+    }
+  };
+
   return (
     <SafeAreaView style={[styles.root, { marginTop: Math.max(insets.top, 26) }]}>
       <ScrollView
@@ -185,7 +223,7 @@ export default function TeamMemberDetailScreen({ navigation, route, userDetails 
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>
-          <Pressable onPress={() => navigation.navigate("TeamDetail", { teamId })} style={styles.headerIcon}>
+          <Pressable onPress={() => navigateBack(navigation, "TeamDetail", { teamId })} style={styles.headerIcon}>
             <Ionicons color={colors.textPrimary} name="chevron-back" size={27} />
           </Pressable>
           <Text style={styles.title}>Rep Detail</Text>
@@ -210,7 +248,7 @@ export default function TeamMemberDetailScreen({ navigation, route, userDetails 
         </View>
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
-          {tabs.map((tab) => (
+          {visibleTabs.map((tab) => (
             <Pressable key={tab} onPress={() => setActiveTab(tab)} style={styles.tab}>
               <Text style={activeTab === tab ? styles.activeTabText : styles.tabText}>{tab}</Text>
               {activeTab === tab ? <View style={styles.tabUnderline} /> : null}
@@ -222,9 +260,18 @@ export default function TeamMemberDetailScreen({ navigation, route, userDetails 
           <View style={styles.panel}>
             <InfoLine label="Name" value={getDisplayName(member, "Representative")} />
             <InfoLine label="Email" value={member.email || "-"} />
+            <InfoLine isLink={phone !== "-"} label="Phone" onPress={phone !== "-" ? callMember : null} value={phone} />
             <InfoLine label="App ID" value={member.appId || member.repAppId || "-"} />
+            <InfoLine label="Position" value={getMemberPosition(member)} />
             <InfoLine label="Status" value={active ? "Active" : "Inactive"} />
+            <InfoLine label="Team" value={getMemberTeamName(member, routeTeamName)} />
+            <InfoLine label="Line" value={getMemberLineName(member)} />
+            <InfoLine label="Manager" value={getMemberManagerName(member, routeManagerName)} />
+            <InfoLine label="Territory" value={member.territory || "-"} />
+            <InfoLine label="Area" value={member.area || member.region || "-"} />
             <InfoLine label="Joined" value={formatDate(member.joinedAt || member.joinDate || member.createdAt)} />
+            <InfoLine label="Employment Start" value={formatDate(member.employmentStartDate || member.startDate)} />
+            <InfoLine label="Notes" value={member.notes || "-"} />
           </View>
         ) : (
           <ProductsTab
@@ -281,7 +328,9 @@ function ProductsTab({
   updating,
 }) {
   const selectedProductIds = draft.productIds || [];
-  const selectedProducts = products.filter((product) => selectedProductIds.includes(getProductId(product)));
+  const sortedProducts = useMemo(() => sortProductsByName(products), [products]);
+  const sortedAssignments = useMemo(() => sortAssignmentsByProductName(assignments), [assignments]);
+  const selectedProducts = sortedProducts.filter((product) => selectedProductIds.includes(getProductId(product)));
   const selectedProduct = selectedProducts[0];
 
   return (
@@ -331,7 +380,7 @@ function ProductsTab({
             </Pressable>
             {openProductPicker ? (
               <View style={styles.productOptions}>
-                {products.map((product) => (
+                {sortedProducts.map((product) => (
                   <Pressable
                     key={getProductId(product)}
                     onPress={() => {
@@ -344,6 +393,9 @@ function ProductsTab({
                           productIds: exists
                             ? currentIds.filter((id) => id !== productId)
                             : [...currentIds, productId],
+                          productPercentages: exists
+                            ? Object.fromEntries(Object.entries(current.productPercentages || {}).filter(([id]) => id !== productId))
+                            : { ...(current.productPercentages || {}), [productId]: current.productPercentages?.[productId] || "100" },
                         };
                       });
                     }}
@@ -368,6 +420,29 @@ function ProductsTab({
               </View>
             ) : null}
           </View>
+
+          {selectedProducts.map((product) => {
+            const productId = getProductId(product);
+            return (
+              <View key={productId} style={styles.inputGroup}>
+                <Text style={styles.formLabel}>{getProductName(product)} Accountability %</Text>
+                <TextInput
+                  keyboardType="numeric"
+                  onChangeText={(percentage) => setDraft((current) => ({
+                    ...current,
+                    productPercentages: {
+                      ...(current.productPercentages || {}),
+                      [productId]: percentage.replace(/[^0-9.]/g, ""),
+                    },
+                  }))}
+                  placeholder="100"
+                  placeholderTextColor={colors.textMuted}
+                  style={styles.percentageInput}
+                  value={draft.productPercentages?.[productId] || ""}
+                />
+              </View>
+            );
+          })}
 
           <View style={styles.dateEditRow}>
             <DateField label="Start Date" onPress={() => onOpenDatePicker("startDate")} value={draft.startDate} />
@@ -397,7 +472,7 @@ function ProductsTab({
 
         {loading ? <Text style={styles.emptyText}>Loading active product assignments...</Text> : null}
         {!loading && !assignments.length ? <Text style={styles.emptyText}>No product assignments found for {new Date().getFullYear()}.</Text> : null}
-        {assignments.map((assignment) => (
+        {sortedAssignments.map((assignment) => (
           <AssignmentCard
             assignment={assignment}
             canManage={canManage}
@@ -436,6 +511,7 @@ function AssignmentCard({ assignment, canManage, onEdit }) {
       </View>
       <InfoLine label="Start Date" value={formatDate(getAssignmentStartDate(assignment))} />
       <InfoLine label="End Date" value={formatDate(getAssignmentEndDate(assignment))} />
+      <InfoLine label="Accountability" value={`${getAssignmentPercentage(assignment)}%`} />
       <InfoLine label="Notes" value={assignment.notes || "-"} />
       {canManage ? (
         <Pressable onPress={onEdit} style={styles.editAssignmentButton}>
@@ -459,11 +535,19 @@ function DateField({ label, onPress, value }) {
   );
 }
 
-function InfoLine({ label, value }) {
+function InfoLine({ isLink, label, onPress, value }) {
+  const valueNode = (
+    <Text style={isLink ? styles.infoValueLink : styles.infoValue}>{value || "-"}</Text>
+  );
+
   return (
     <View style={styles.infoLine}>
       <Text style={styles.smallLabel}>{label}</Text>
-      <Text style={styles.infoValue}>{value || "-"}</Text>
+      {onPress ? (
+        <Pressable hitSlop={8} onPress={onPress}>
+          {valueNode}
+        </Pressable>
+      ) : valueNode}
     </View>
   );
 }
@@ -493,6 +577,7 @@ function emptyAssignmentDraft() {
   return {
     endDate: "",
     notes: "",
+    productPercentages: {},
     productIds: [],
     startDate: todayPayload(),
   };
@@ -507,6 +592,18 @@ function asAssignmentList(result) {
   return [];
 }
 
+function sortProductsByName(items = []) {
+  return [...items].sort((left, right) =>
+    getProductName(left).localeCompare(getProductName(right), undefined, { sensitivity: "base" }),
+  );
+}
+
+function sortAssignmentsByProductName(items = []) {
+  return [...items].sort((left, right) =>
+    getAssignmentProductName(left).localeCompare(getAssignmentProductName(right), undefined, { sensitivity: "base" }),
+  );
+}
+
 function getMemberId(member = {}) {
   return member._id || member.id || member.userId || member.medicalRepId || "";
 }
@@ -517,8 +614,35 @@ function isMemberActive(member = {}) {
   return member.isActive !== false;
 }
 
-function isManager(user = {}) {
-  return String(user.role || "").trim().toLowerCase() === "manager";
+function getMemberPhone(member = {}) {
+  return member.phone || member.phoneNumber || member.mobile || member.mobileNumber || "-";
+}
+
+function toDialNumber(phone = "") {
+  const cleaned = String(phone).replace(/[^\d+]/g, "");
+  return cleaned && cleaned !== "-" ? cleaned : "";
+}
+
+function getMemberPosition(member = {}) {
+  return member.position || member.title || member.jobTitle || member.role || "Medical Representative";
+}
+
+function getMemberTeamName(member = {}, fallbackName = "") {
+  const team = member.team || member.teamId || member.teamInfo;
+  if (typeof team === "string") return member.teamName || fallbackName || team;
+  return member.teamName || team?.teamName || team?.name || "-";
+}
+
+function getMemberLineName(member = {}) {
+  const line = member.line || member.lineId || member.lineInfo;
+  if (typeof line === "string") return member.lineName || line;
+  return member.lineName || line?.lineName || line?.name || "-";
+}
+
+function getMemberManagerName(member = {}, fallbackName = "") {
+  const manager = member.manager || member.managerId || member.kam;
+  if (typeof manager === "string") return member.managerName || fallbackName || manager;
+  return member.managerName || manager?.fullName || manager?.displayName || manager?.name || "-";
 }
 
 function getAssignmentId(assignment = {}) {
@@ -560,6 +684,11 @@ function getAssignmentEndDate(assignment = {}) {
   return String(assignment.endDate || assignment.effectiveTo || "").slice(0, 10);
 }
 
+function getAssignmentPercentage(assignment = {}) {
+  const percentage = Number(assignment.accountabilityPercentage ?? assignment.percentage ?? 100);
+  return Number.isFinite(percentage) ? percentage : 100;
+}
+
 const styles = StyleSheet.create({
   root: { backgroundColor: colors.backgroundColor, flex: 1 },
   container: { gap: 14, padding: 16, paddingBottom: 34 },
@@ -583,6 +712,7 @@ const styles = StyleSheet.create({
   infoLine: { gap: 5 },
   smallLabel: { color: colors.textSecondary, fontSize: scaleFont(11), fontWeight: "800" },
   infoValue: { color: colors.textPrimary, fontSize: scaleFont(13), fontWeight: "800" },
+  infoValueLink: { color: colors.primary, fontSize: scaleFont(13), fontWeight: "900" },
   emptyText: { color: colors.textSecondary, fontSize: scaleFont(13) },
   activePill: { backgroundColor: "#dff8ec", borderRadius: 6, color: "#087a45", fontSize: scaleFont(11), fontWeight: "900", overflow: "hidden", paddingHorizontal: 8, paddingVertical: 5 },
   inactivePill: { backgroundColor: "#fee2e2", borderRadius: 6, color: colors.danger, fontSize: scaleFont(11), fontWeight: "900", overflow: "hidden", paddingHorizontal: 8, paddingVertical: 5 },
@@ -622,6 +752,7 @@ const styles = StyleSheet.create({
   dateInputText: { color: colors.textPrimary, fontSize: scaleFont(12), fontWeight: "800" },
   dateInputPlaceholder: { color: colors.textMuted, fontSize: scaleFont(12), fontWeight: "800" },
   notesInput: { backgroundColor: colors.white, borderColor: colors.border, borderRadius: 8, borderWidth: 1, color: colors.textPrimary, fontSize: scaleFont(12), minHeight: 82, padding: 10, textAlignVertical: "top" },
+  percentageInput: { backgroundColor: colors.white, borderColor: colors.border, borderRadius: 8, borderWidth: 1, color: colors.textPrimary, fontSize: scaleFont(12), minHeight: 42, paddingHorizontal: 10 },
   formActions: { flexDirection: "row", gap: 8 },
   cancelButton: { alignItems: "center", backgroundColor: colors.white, borderColor: colors.border, borderRadius: 8, borderWidth: 1, flex: 1, justifyContent: "center", minHeight: 42 },
   cancelButtonText: { color: colors.textPrimary, fontSize: scaleFont(12), fontWeight: "900" },

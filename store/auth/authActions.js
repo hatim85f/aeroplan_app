@@ -186,6 +186,12 @@ export const restoreSavedSession = async () => {
   }
 };
 
+export const changePassword = (token, body) =>
+  apiRequest('/auth/me/change-password', { method: 'PATCH', token, body });
+
+export const deleteMyAccount = (token) =>
+  apiRequest('/auth/me', { method: 'DELETE', token });
+
 export const checkApiHealth = async () => {
   const response = await fetch(`${mainLink}/health`);
   return parseApiResponse(response);

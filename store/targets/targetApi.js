@@ -1,5 +1,8 @@
 import { apiRequest } from '../apiClient';
 
+const currentYear = () => new Date().getFullYear();
+const listDefaults = () => ({ page: 1, limit: 20, year: currentYear() });
+
 const toQueryString = (params = {}) => {
   const query = Object.entries(params)
     .filter(([, value]) => value !== undefined && value !== null && value !== '')
@@ -10,13 +13,13 @@ const toQueryString = (params = {}) => {
 };
 
 export const listTargetAssignments = (token, params = {}) =>
-  apiRequest(`/target-assignments${toQueryString(params)}`, { token });
+  apiRequest(`/target-assignments${toQueryString({ ...listDefaults(), ...params })}`, { token });
 
 export const getTargetAssignmentById = (token, id) =>
   apiRequest(`/target-assignments/${id}`, { token });
 
 export const createTargetAssignment = (token, payload) =>
-  apiRequest('/target-assignments', { method: 'POST', token, body: payload });
+  apiRequest('/target-assignments/from-product-assignments', { method: 'POST', token, body: payload });
 
 export const updateTargetAssignment = (token, id, payload) =>
   apiRequest(`/target-assignments/${id}`, { method: 'PATCH', token, body: payload });

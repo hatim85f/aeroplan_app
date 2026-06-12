@@ -43,26 +43,30 @@ export const getPhasing = (result) =>
 
 export const getId = (item = {}) => item._id || item.id || item.assignmentId || item.phasingId || '';
 
-export const getRepName = (target = {}) =>
-  target.userName || target.medicalRepName || target.user?.fullName || target.user?.name || target.medicalRep?.fullName || 'Medical Rep';
-
-export const getRepId = (target = {}) =>
-  target.userId || target.user?._id || target.user?.id || target.medicalRepId || target.medicalRep?._id || '';
-
 export const getProductName = (target = {}) =>
   target.productName || target.product?.productName || target.product?.name || 'Product';
 
 export const getProductNickname = (target = {}) =>
   target.productNickname || target.product?.productNickname || target.product?.nickname || '-';
 
-export const getProductId = (target = {}) =>
-  target.productId || target.product?._id || target.product?.id || '';
+export const getProductId = (target = {}) => {
+  const product = target.productId || target.product;
+  if (product && typeof product === 'object') {
+    return product._id || product.id || product.productId || '';
+  }
+  return product || '';
+};
 
 export const getChannelName = (target = {}) =>
   target.channelName || target.salesChannelName || target.channel?.channelName || target.salesChannel?.channelName || 'Sales Channel';
 
-export const getChannelId = (target = {}) =>
-  target.channelId || target.channel?._id || target.channel?.id || target.salesChannel?._id || '';
+export const getChannelId = (target = {}) => {
+  const channel = target.channelId || target.channel || target.salesChannel;
+  if (channel && typeof channel === 'object') {
+    return channel._id || channel.id || channel.channelId || '';
+  }
+  return channel || '';
+};
 
 export const getLineName = (target = {}) =>
   target.lineName || target.product?.lineName || target.line?.lineName || '-';
@@ -105,8 +109,7 @@ export const getStatus = (item = {}) => item.status || (item.isActive === false 
 export const statusColor = (status = '') => {
   const normalized = status.toLowerCase();
   if (normalized === 'active') return { bg: '#dff8ec', fg: '#087a45' };
-  if (normalized === 'upcoming') return { bg: '#e5f0ff', fg: '#1d4ed8' };
-  if (normalized === 'expired') return { bg: '#fff1db', fg: '#b45309' };
+  if (normalized === 'inactive') return { bg: '#fee2e2', fg: '#b91c1c' };
   return { bg: '#f0f2f7', fg: '#6b7280' };
 };
 
